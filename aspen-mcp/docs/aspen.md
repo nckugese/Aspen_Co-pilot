@@ -27,7 +27,7 @@ Start here, pick the one folder the task needs, and read only the section it cal
 3. Flowsheet: `place_block`, `place_stream`, `connect_stream`; then `layout_flowsheet` once the topology is done.
 4. Specs: `set_value` on block and stream paths ([blocks/](blocks/index.md), [streams/](streams/streams.md)).
 5. `check_inputs`, then `run_simulation`; on errors follow the aspen-error-troubleshooting skill.
-6. Results: `get_value` on `Output\` paths; then `save_simulation`.
+6. Results: `get_stream_table` for the streams, `get_value` on other `Output\` paths; then `save_simulation`.
 
 Building or changing a whole process: follow the aspen-process-workflow skill (workbench or conversation, then phases).
 
