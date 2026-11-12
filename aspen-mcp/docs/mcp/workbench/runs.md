@@ -2,7 +2,7 @@
 
 ## workbench_run
 
-`workbench_run(session_name=None, tab=None, dry_run=True)` checks (`dry_run=True`, the default) or runs a tab's program and returns its log, one table per loop, table and plot, and each optimization's feasible count and Pareto set (at most about 9000 characters). Ask the user before `dry_run=False`; a proposal is never run this way ([proposals.md](proposals.md)).
+`workbench_run(session_name=None, tab=None, dry_run=True)` checks (`dry_run=True`, the default) or runs a tab's program and returns its log, one table per loop, table and plot, and each optimization's feasible count and Pareto set (at most about 9000 characters: longer tables are cut at a row, and `workbench_read`'s `last_run.tables` holds them all; the log keeps its status line and its end). Ask the user before `dry_run=False`; a proposal is never run this way ([proposals.md](proposals.md)).
 
 - Refused at once when the tab already runs, or its session is busy with another tab (named, with where it is paused); a real run also waits up to 10 s for another writer ([review.md](review.md#one-writer-at-a-time)).
 - A tab whose model is no longer the session's file (stale) cannot run.

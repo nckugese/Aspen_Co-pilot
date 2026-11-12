@@ -10769,6 +10769,35 @@ def _prop_edited(ws: Workspace, manager, t: dict, sp: dict | None, changed: bool
     return proposals.answer(t, what, replaced, checking, ws.root_of(t))
 
 
+ANSWER_MAX = 9000           # characters of a workbench_run answer, about (docs/mcp/workbench/runs.md)
+TABLES_MAX = 6000           # of it the tables may take; the log keeps the rest, LOG_MIN at least
+LOG_MIN = 2000
+
+
+def _cut_tables(text: str) -> str:
+    """The tables' text within TABLES_MAX, cut at a row, with where the rest is."""
+    if len(text) <= TABLES_MAX:
+        return text
+    cut = text.rfind("\n", 0, TABLES_MAX)
+    cut = cut if cut > 0 else TABLES_MAX
+    return (text[:cut] + f"\n... ({len(text) - cut} more characters of tables: workbench_read's "
+            "last_run.tables holds them all)")
+
+
+def _cut_log(log: str, budget: int) -> str:
+    """The log within ``budget`` (LOG_MIN at least): its first line -- the run's status -- and
+    its last lines, where an error is."""
+    budget = max(budget, LOG_MIN)
+    if len(log) <= budget:
+        return log
+    head, _, body = log.partition("\n")
+    keep = max(budget - len(head) - 5, 0)
+    tail = body[-keep:] if keep else ""
+    nl = tail.find("\n")
+    tail = tail[nl + 1:] if 0 <= nl < len(tail) - 1 else tail      # from a whole line
+    return f"{head}\n...\n{tail}"
+
+
 def _tables_text(tables: list[dict]) -> str:
     out = []
     for tb in tables:
@@ -10879,7 +10908,7 @@ async def workbench_run(manager, session_name: str | None = None, tab: str | Non
             run = t["run"]
             lines = [f"[{e['level']}] {e['text']}" for e in run["log"]] + [_waiting_line(t)]
             log = f"Run paused (tab '{t['title']}').\n" + "\n".join(lines)
-            return log if len(log) <= 9000 else "...\n" + log[-9000:]
+            return _cut_log(log, ANSWER_MAX)
     lines = [f"[{e['level']}] {e['text']}" for e in run["log"]]
     log = (f"{'Check' if dry_run else 'Run'} {run['status']} (tab '{t['title']}').\n" + "\n".join(lines))
     tables = _tables_text(run.get("tables") or []) if not dry_run else ""
@@ -10890,6 +10919,5 @@ async def workbench_run(manager, session_name: str | None = None, tab: str | Non
                    + "\t".join(s["variables"] + s["objectives"] + ["best"]) + "\n"
                    + "\n".join("\t".join([_fmt(v) for v in p["x"] + p["f"]] + ["*" if p["best"] else ""])
                                for p in s["pareto"]))
-    budget = 9000 - len(tables)
-    return (log if len(log) <= budget else "...\n" + log[-budget:]) + ("\n\n" + tables if tables else "") \
-        + _explain_hint(ws)
+    tables = _cut_tables(tables)
+    return _cut_log(log, ANSWER_MAX - len(tables)) + ("\n\n" + tables if tables else "") + _explain_hint(ws)
