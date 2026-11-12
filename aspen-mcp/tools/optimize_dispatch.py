@@ -418,28 +418,15 @@ async def run_optimize(
     if key not in _ENTRIES:
         return (f"Error: unknown algorithm '{algorithm}'. "
                 f"Valid: {', '.join(_ENTRIES)}.")
-    if key not in _ALGORITHMS:
-        try:
-            await asyncio.to_thread(load)          # the first optimize call: the libraries load now
-        except Exception as exc:
-            logger.error("optimizer libraries could not be loaded", exc_info=True)
-            return f"Error: the optimizer libraries could not be loaded: {exc}"
     finish = str(finish or "restore").strip().lower()
     if finish not in FINISH:
         return f"Error: unknown finish '{finish}'. Valid: {', '.join(FINISH)}."
-    fn, kind = _ALGORITHMS[key]
-    defaults = _option_defaults(fn)
-
+    kind = _ENTRIES[key][2]
     options = dict(options or {})
     misplaced = sorted(k for k in options if k in _SHARED)
     if misplaced:
         return (f"Error: pass {', '.join(misplaced)} as a top-level argument of optimize, "
                 f"not inside options.")
-    unknown = sorted(k for k in options if k not in defaults)
-    if unknown:
-        return (f"Error: unknown option(s) for '{key}': {', '.join(unknown)}. "
-                f"Valid: {', '.join(defaults) or 'none'}.")
-    opts = {k: _coerce(v, defaults[k]) for k, v in options.items()}
 
     if resume_from and kind != "surrogate":
         return "Error: resume_from is only supported by bo, cbo and afmcbo."
@@ -465,6 +452,20 @@ async def run_optimize(
     bad = _bad_expression(objectives, constraints)
     if bad:
         return bad
+
+    if key not in _ALGORITHMS:
+        try:
+            await asyncio.to_thread(load)          # the first optimize call: the libraries load now
+        except Exception as exc:
+            logger.error("optimizer libraries could not be loaded", exc_info=True)
+            return f"Error: the optimizer libraries could not be loaded: {exc}"
+    fn = _ALGORITHMS[key][0]
+    defaults = _option_defaults(fn)
+    unknown = sorted(k for k in options if k not in defaults)
+    if unknown:
+        return (f"Error: unknown option(s) for '{key}': {', '.join(unknown)}. "
+                f"Valid: {', '.join(defaults) or 'none'}.")
+    opts = {k: _coerce(v, defaults[k]) for k, v in options.items()}
 
     budget_note = ""
     if eval_budget is not None:
