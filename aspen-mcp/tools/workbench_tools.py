@@ -9156,6 +9156,20 @@ listening_checked = False
 _ASKED_MAX = 160          # characters of the question a pick answers, quoted in its push
 
 
+NOTES_RECENT = 3            # closed requests workbench_read still shows, the latest
+
+
+def _notes_shown(notes: list) -> list:
+    """The requests workbench_read shows, in their order: every one not closed, the ones those
+    answer (a pick's ``answer_to``), and the NOTES_RECENT latest closed ones."""
+    closed = lambda n: n.get("status") in ("done", "closed")
+    keep = {id(n) for n in notes if not closed(n)}
+    asked = {n.get("answer_to") for n in notes if id(n) in keep and n.get("answer_to")}
+    keep |= {id(n) for n in notes if n.get("id") in asked}
+    keep |= {id(n) for n in [n for n in notes if closed(n)][-NOTES_RECENT:]}
+    return [n for n in notes if id(n) in keep]
+
+
 def _asked_text(ws: Workspace, session, note_id) -> str:
     """The question a pick answers, as the AI asked it (the answer's first characters)."""
     notes = (ws.state["sessions"].get(str(session or "")) or {}).get("notes") or []
@@ -10216,6 +10230,7 @@ def workbench_read(manager, session_name: str | None = None, tab: str | None = N
         if kept is not None else ws.root_of(t)
     key = mkey if kept is not None else (root or {}).get("mkey")
     hist = (ws._history().get(key) or [dict(e, loaded=False) for e in ws.arch.index(key)]) if key else []
+    shown = _notes_shown(sess["notes"]) if sess.get("notes") is not None else None
     view = {
         "tab": {"id": t["id"], "title": t["title"], "session": t["session"],
                 **{k: t[k] for k in ("kind", "parent") if t.get(k)}},
@@ -10233,9 +10248,11 @@ def workbench_read(manager, session_name: str | None = None, tab: str | None = N
         "mode": sess.get("mode"),                        # how the user chose to work (session_mode)
         "selection": t.get("selection"),
         # an open request with a target says what that is, as it was pushed
-        "notes": None if sess.get("notes") is None else
+        "notes": None if shown is None else
         [dict(n, target_text=_target_text(ws, manager, t["session"], n["target"], n))
-         if n.get("status") == "open" and isinstance(n.get("target"), dict) else n for n in sess["notes"]],
+         if n.get("status") == "open" and isinstance(n.get("target"), dict) else n for n in shown],
+        **({"notes_earlier": len(sess["notes"]) - len(shown)} if shown is not None and len(shown) < len(sess["notes"])
+           else {}),
         "program": t.get("program"),
         "program_origin": t.get("program_origin"),
         "flowsheet": {

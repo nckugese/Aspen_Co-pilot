@@ -35,7 +35,7 @@ A proposal id kept in History or deleted gets an answer saying so ([proposals.md
 | `archived` | `true`: a proposal read from History |
 | `window_open`, `lang`, `mode` | Window state; the session's working mode |
 | `selection` | What the user selected |
-| `notes` | Ask AI requests ([requests.md](requests.md)) |
+| `notes` | Ask AI requests ([requests.md](requests.md)): every open one, the ones they answer, and the 3 latest closed ones; `notes_earlier` counts the closed ones left out |
 | `program`, `program_origin` | Statements with ids ([program-format.md](program-format.md)) |
 | `flowsheet` | `blocks` ("NAME (TYPE)"), `streams` ("FROM -[S]-> TO"), `components`, `block_errors`, `arrangement`, `model` {id, file} |
 | `last_run` | `status`, `dry_run`, `paused`, `wait`, `vars`, `log_tail` (20 lines), `tables` (60 rows each, `rows_total`), `optimizations` |
