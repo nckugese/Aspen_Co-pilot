@@ -322,6 +322,9 @@ async def _run_skopt(
         n_initial_points=n_initial,
         initial_point_generator="lhs",
         random_state=seed,
+        # skopt keeps every fitted GP by default (two n x n matrices each): ~43 MB at 200
+        # evaluations, ~5 GB at 1000. Only the latest model is ever used.
+        model_queue_size=1,
     )
 
     debug_log: list[str] = []
