@@ -35,9 +35,10 @@ request leaves it open. After that, in workbench mode, every question goes throu
 
 ## Looking things up (both modes)
 
-Look up every Aspen path and parameter before using it, through the `aspen-doc` subagent. Put
-both `ASPEN_DOCS_ROOT` and `ASPEN_USER_DATA` from the server instructions in its prompt; it does
-not see them. If you may not delegate, ask the user once to allow the subagent (the cheaper
+Look up every Aspen path and parameter before using it with `doc_lookup` (a block type or
+object and a few words). For what it does not answer -- how a feature works, which fields go
+together -- use the `aspen-doc` subagent: put both `ASPEN_DOCS_ROOT` and `ASPEN_USER_DATA` from
+the server instructions in its prompt; it does not see them. If you may not delegate, ask the user once to allow the subagent (the cheaper
 route) and wait. If they decline, read the docs yourself: follow `aspen.md` to the one file
 you need and take only the section the task calls for, never whole files (the tree is ~1 MB).
 

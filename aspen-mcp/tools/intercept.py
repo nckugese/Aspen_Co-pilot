@@ -180,6 +180,7 @@ TOOLS: dict[str, Spec] = {
     "set_engine_file":        Spec("value", idempotent=True, **_W),        # not a tree node: no probe
     "get_node_unit_info":     Spec("read"),
     "list_node_children":     Spec("read"),
+    "doc_lookup":             Spec("read"),
     "snapshot_tree":          Spec("read", phase="aspen"),
     "diff_snapshot":          Spec("read"),
     # -- flowsheet

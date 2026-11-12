@@ -233,7 +233,8 @@ def _parse(text: str, src: str, rel: str, ftype: str | None, fscope: str) -> dic
                 lst = mentions.setdefault((fs, code), [])
                 if len(lst) < MENTION_MAX:
                     lst.append(dict(base, kind="mention", io=None, text=line.strip()[:TEXT_MAX]))
-    return {"rows": rows, "mentions": mentions, "lines": lines, "heads": heads, "scopes": [ftype] if ftype else fscopes}
+    return {"rows": rows, "mentions": mentions, "lines": lines, "heads": heads, "scopes": [ftype] if ftype else fscopes,
+            "roots": roots}
 
 
 def _md_names(folder: Path) -> list:
@@ -408,6 +409,94 @@ def rows_for(type, kind: str | None = None) -> list:  # noqa: A002 -- the plan's
     except Exception as exc:
         logger.warning("doc_index: rows_for(%r) failed: %r", type, exc)
         return []
+
+
+SEARCH_MAX = 12                 # rows search() returns
+_WORD = re.compile(r"[a-z0-9_]+")
+
+
+def _root_of(group: dict) -> str:
+    """The tree path a group's rows are under: its file's Root (the one of the group's scope),
+    else a block's or a stream's."""
+    with _lock:
+        ent = _merged["files"].get((group["src"], group["file"])) or {}
+    roots = ent.get("roots") or []
+    for r in roots:
+        sp = _split(r + "\\Input\\X", None)
+        if sp and sp[0] == group["scope"]:
+            return r
+    if roots:
+        return roots[0]
+    return "\\Data\\Streams\\{name}" if group["scope"] == "STREAM" else "\\Data\\Blocks\\{name}"
+
+
+def search(type, query, limit: int = SEARCH_MAX) -> list:  # noqa: A002
+    """The table rows of one object type (a block type, STREAM, REACTIONS, DESIGN-SPEC, ...) whose
+    path, type cell, description or heading hold every word of ``query`` (as parts of words:
+    "temp" finds TEMP); with none holding all, those holding the most. A block type's rows
+    include common.md's. Most words in the description first, general files before advanced.
+    [{"path": the whole tree path template, "io", "vtype"?, "options"?, "row", "file", "head",
+    "line", "src"}]; [] when nothing matches or on any failure."""
+    try:
+        scope = _scope(type)
+        words = _WORD.findall(str(query or "").lower())
+        if not scope or not words:
+            return []
+        groups = rows_for(type) + (rows_for("*") if scope not in NOT_BLOCKS and scope != "*" else [])
+        cands = []
+        for gi, g in enumerate(groups):
+            root = _root_of(g)
+            for ri, r in enumerate(g["rows"]):
+                desc = (r.get("row") or "").lower()
+                hay = " ".join((r.get("rel") or "", r.get("vtype") or "", desc, g["head"] or "")).lower()
+                n = sum(w in hay for w in words)
+                if n:
+                    hit = {"path": root + "\\" + r["rel"], "file": g["file"], "head": g["head"], "src": g["src"],
+                           **{k: r[k] for k in ("io", "vtype", "options", "row", "line") if k in r}}
+                    cands.append(((-n, -sum(w in desc for w in words), g["adv"], gi, ri), hit))
+        if not cands:
+            return []
+        best = min(k[0] for k, _ in cands)
+        keep = [h for k, h in sorted(cands, key=lambda c: c[0]) if k[0] == best]
+        return keep[:max(0, int(limit))]
+    except Exception as exc:
+        logger.warning("doc_index: search(%r, %r) failed: %r", type, query, exc)
+        return []
+
+
+def answer(type, query=None, path=None, limit: int = SEARCH_MAX) -> str:  # noqa: A002
+    """doc_lookup's text: the rows ``query`` finds (search), the docs about ``path`` (lookup), or
+    with neither the type's headings and files -- one line each."""
+    t = str(type or "").strip()
+    if not t:
+        return "Give a type: a block type (RadFrac, Heater), STREAM, or an object (REACTIONS, DESIGN-SPEC, SETUP, ...)."
+    def line(h):
+        v = h.get("vtype") or ""
+        vt = f" [{v if len(v) <= 120 else v[:117] + '...'}]" if v else ""
+        return f"{h['path']} ({h.get('io') or '-'}){vt}: {h.get('row') or ''} -- {h['file']} § {h['head']}"
+    if path:
+        hits = lookup(t, path, limit=limit)
+        if not hits:
+            return f"No docs row or mention for {path} under {t}. Try doc_lookup(type, query) with words for it."
+        out = [f"Docs about {path} ({t}):"]
+        for h in hits:
+            what = h.get("row") if h["kind"] == "row" else h.get("text")
+            out.append(f"- {h['file']} § {h.get('heading')} (line {h['line']}): {what}"
+                       + (f" [{h['vtype']}]" if h.get("vtype") else ""))
+        return "\n".join(out)
+    if query:
+        hits = search(t, query, limit)
+        if not hits:
+            return (f"No {t} row matches {query!r}. doc_lookup(type) lists its headings; "
+                    "the aspen-doc subagent answers wider questions.")
+        return f"{t} rows for {query!r} ({len(hits)}):\n" + "\n".join(line(h) for h in hits)
+    groups = rows_for(t)
+    if not groups:
+        return f"No docs rows for {t}. Check the spelling, or see blocks/index.md and aspen.md."
+    out = [f"{t}: {sum(len(g['rows']) for g in groups)} rows in {len({g['file'] for g in groups})} files. "
+           "Ask with query= for the rows of a field."]
+    out += [f"- {g['file']} § {g['head']} ({len(g['rows'])} rows)" for g in groups]
+    return "\n".join(out)
 
 
 def scope_of(path) -> str | None:

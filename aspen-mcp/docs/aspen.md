@@ -5,6 +5,7 @@ Start here, pick the one folder the task needs, and read only the section it cal
 ## How the files are written
 
 - Each table row is one field: path, type or codes, purpose. Every row was checked live on Aspen Plus V15.
+- A block's file is `blocks/<type in lower case>.md` (`blocks/radfrac.md`); its advanced topics are `blocks/<type>-*.md`. The `doc_lookup` tool searches every row by type and words.
 - Block files write paths relative to `\Data\Blocks\{name}`. Other object files say their root once near the top (`Root: \Data\Streams\{id}`); their rows (`Input\...`, `Output\...`) are relative to it. Join the two for a full path.
 - `{...}` is a name or index you fill in; `#0`, `#1` is a list row.
 - A file's last line, "Not covered", lists what was not checked. Do not guess those paths: use the observation-knowledge-extraction skill.

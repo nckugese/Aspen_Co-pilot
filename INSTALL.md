@@ -209,7 +209,7 @@ extra [bo]: installed
 pinch     uv (provisions Python 3.14 + OpenPinch on first use)
 journal   C:\Users\<you>\.aspen-mcp\journal (0 models, 0.0 MB, on, writable)
 ...
-tools     52 registered, 52 classified (33 take reason)
+tools     53 registered, 53 classified (33 take reason)
 ```
 
 Any line reading `absent`, `MISSING`, or `NONE` means the download did not finish. Re-run it

@@ -1,6 +1,6 @@
 ---
 name: aspen-doc
-description: Read Aspen Plus documentation and return only the relevant section for the current task. Use this agent before calling any Aspen MCP tool to look up correct paths, parameters, and usage.
+description: Read Aspen Plus documentation and return only the relevant section for the current task. Use it for what the doc_lookup tool does not answer -- how a feature works, which fields go together, a workflow across files.
 tools: Read, Glob, Grep
 model: haiku
 ---

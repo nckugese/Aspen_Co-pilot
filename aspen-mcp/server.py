@@ -57,7 +57,7 @@ for _logger_name in ("aspen_manager", "tools"):
 
 from aspen_manager import AspenPlusManager
 from tools import main_tools, flowsheet_tools, value_tools, knowledge_tools, intercept, runlog, external
-from tools import brake, brake_effects, learn, codex_bridge, handoff
+from tools import brake, brake_effects, learn, codex_bridge, handoff, doc_index
 from tools.properties_tools import (
     get_property_method as _get_prop, set_property_method as _set_prop,
     add_component as _add_comp, remove_component as _rm_comp,
@@ -95,7 +95,7 @@ ASPEN_USER_DATA: {_USER_DATA}
 Read knowledge from both; write it only under ASPEN_USER_DATA (the docs are replaced on upgrade).
 
 Before building or changing a process, follow the aspen-process-workflow skill.
-1. Never guess Aspen paths or parameters: look them up from aspen.md via the aspen-doc subagent (or your own doc agent), passing it both roots. Without one, read only the section you need.
+1. Never guess Aspen paths or parameters: look them up with doc_lookup. For what it does not answer, ask the aspen-doc subagent (or your own doc agent) to read aspen.md, passing it both roots; without one, read only the section you need.
 2. Tools that change a model take `reason`: one sentence on why, in the user's language. In learning mode it must explain the process principle.
 3. [workbench] lines (or "workbench_brief") in a result are changes the user or a program made since your last call: account for them.
 4. "Not applied" means nothing changed: do not retry; do what it says.
@@ -422,6 +422,19 @@ def list_node_children(session_name: str, aspen_path: str) -> str:
     Example paths: '\\Data\\Properties\\Parameters', '\\Data\\Blocks'
     """
     return main_tools.list_node_children(manager, session_name, aspen_path)
+
+
+@tool()
+def doc_lookup(type: str, query: str = None, path: str = None) -> str:
+    """Find Aspen tree paths in the docs: the rows of one block type or object whose path or
+    description hold the words of query, e.g. doc_lookup("RadFrac", "reflux ratio") ->
+    \\Data\\Blocks\\{name}\\Input\\BASIS_RR. With path: what the docs say about that field. With
+    neither: the type's headings and files.
+
+    type: a block type (RadFrac, Heater), STREAM, or an object (REACTIONS, DESIGN-SPEC,
+    SENSITIVITY, SETUP, PROPERTIES, CONVERGENCE, ...).
+    """
+    return doc_index.answer(type, query=query, path=path)
 
 
 # ==================================================================
