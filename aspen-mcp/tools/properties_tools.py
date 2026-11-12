@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import logging
 
-from tools import dialogs, dispid
+from tools import dialogs, dispid, knowledge_tools
 
 logger = logging.getLogger(__name__)
 
@@ -37,6 +37,79 @@ def _reconcile_binary_interactions(app):
         logger.debug("Failed to reconcile binary interactions", exc_info=True)
 
 
+_BI = r"\Data\Properties\Parameters\Binary Interaction"
+_ACTIVITY = (("NRTL", "NRTL"), ("UNIQ", "UNIQ"), ("WILS", "WILSON"))   # in a method's name -> its binary set
+GAPS_SHOWN = 15                                                        # pairs a gap line names
+
+
+def _kids(node) -> list:
+    try:
+        return [c for c in knowledge_tools._children(node.Elements) if c is not None]
+    except Exception:
+        return []
+
+
+def binary_gaps(app) -> list[dict]:
+    """The component pairs the global method's activity model (NRTL, UNIQUAC, Wilson) has no
+    binary parameters for: [{"set": "NRTL-1", "key": "NRTL", "pairs": n, "missing": [(i, j)],
+    "estimate": "NO" | "YES"}], one a set that misses some. A set lists the pairs it holds as the
+    two labels of each row of Input\\BDBANK2\\<key> (live V15); a pair it does not list has no
+    parameters and is computed as an ideal solution unless ESTIMATE is YES (UNIFAC at the run).
+    Conventional components only, Henry components left out. [] for another method or on any
+    failure."""
+    try:
+        tree = app.Tree
+        method = str(tree.FindNode(r"\Data\Properties\Specifications\Input\GOPSETNAME").Value or "").upper()
+        prefix = next((s for m, s in _ACTIVITY if m in method), None)
+        if prefix is None:
+            return []
+        comps = [str(c.Name) for c in _kids(tree.FindNode(rf"{_COMP_IN}\TYPE"))
+                 if str(c.Value or "CONV").upper().startswith("CONV")]
+        henry = set()
+        for hs in _kids(tree.FindNode(r"\Data\Components\Henry-Comps")):
+            henry |= {str(c.Value).upper() for c in _kids(tree.FindNode(rf"\Data\Components\Henry-Comps\{hs.Name}\Input\CID"))
+                      if c.Value}
+        comps = [c for c in comps if c.upper() not in henry]
+        allp = [(a, b) for i, a in enumerate(comps) for b in comps[i + 1:]]
+        out = []
+        for s in _kids(tree.FindNode(_BI)):
+            name = str(s.Name)
+            if not name.upper().startswith(prefix + "-"):
+                continue
+            for k in _kids(tree.FindNode(rf"{_BI}\{name}\Input\BDBANK2")):
+                els = k.Elements
+                have = set()
+                if els.Dimension >= 2:
+                    for r in range(els.RowCount(0)):
+                        a, b = str(els.Label(0, r)).upper(), str(els.Label(1, r)).upper()
+                        have |= {(a, b), (b, a)}
+                missing = [p for p in allp if (p[0].upper(), p[1].upper()) not in have]
+                if missing:
+                    est = tree.FindNode(rf"{_BI}\{name}\Input\ESTIMATE\{k.Name}")
+                    out.append({"set": name, "key": str(k.Name), "pairs": len(allp), "missing": missing,
+                                "estimate": str(est.Value).upper() if est is not None and est.Value else "NO"})
+        return out
+    except Exception:
+        logger.debug("binary_gaps failed", exc_info=True)
+        return []
+
+
+def binary_gap_text(gaps: list[dict]) -> str:
+    """The lines a result ends with for binary_gaps' answer; "" when nothing is missing."""
+    lines = []
+    for g in gaps:
+        names = ", ".join(f"{a}-{b}" for a, b in g["missing"][:GAPS_SHOWN])
+        more = f" (+{len(g['missing']) - GAPS_SHOWN} more)" if len(g["missing"]) > GAPS_SHOWN else ""
+        head = f"{g['set']}: {len(g['missing'])} of {g['pairs']} component pairs have no binary parameters ({names}{more})"
+        path = rf"{_BI}\{g['set']}\Input\ESTIMATE\{g['key']}"
+        if g["estimate"] == "YES":
+            lines.append(f"{head}; ESTIMATE is YES, so the run estimates them with UNIFAC.")
+        else:
+            lines.append(f"{head} and are computed as ideal. To estimate them with UNIFAC, set {path} to YES; "
+                         "or enter measured parameters.")
+    return "\n".join(lines)
+
+
 def get_property_method(manager, session_name: str) -> str:
     """Get the current global property method."""
     return manager.get_node_value(
@@ -58,7 +131,8 @@ def set_property_method(manager, session_name: str, method: str = "NRTL") -> str
     # "not yet implemented" but has the necessary side effect).
     app = manager.get_app(session_name)
     _reconcile_binary_interactions(app)
-    return result
+    gaps = binary_gap_text(binary_gaps(app)) if app is not None and result.startswith("Set ") else ""
+    return result + ("\n" + gaps if gaps else "")
 
 
 _COMP_IN = r"\Data\Components\Specifications\Input"

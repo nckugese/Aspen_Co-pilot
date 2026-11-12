@@ -331,7 +331,8 @@ def check_inputs(session_name: str) -> str:
     """Check if all required inputs are complete before running.
 
     Per incomplete object: the form sheet Aspen marks incomplete (where the GUI's Next goes)
-    and the fields empty on it. Call this before run_simulation.
+    and the fields empty on it; then the component pairs the activity model has no binary
+    parameters for. Call this before run_simulation.
     """
     return main_tools.check_inputs(manager, session_name)
 
@@ -622,7 +623,8 @@ def get_property_method(session_name: str) -> str:
 
 @tool()
 def set_property_method(session_name: str, method: str) -> str:
-    """Set the global property method (e.g. NRTL, UNIQUAC, PENG-ROB, IDEAL)"""
+    """Set the global property method (e.g. NRTL, UNIQUAC, PENG-ROB, IDEAL). For an activity
+    model the answer names the component pairs without binary parameters."""
     return _set_prop(manager, session_name, method)
 
 

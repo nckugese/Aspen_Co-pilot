@@ -15,6 +15,7 @@ import time
 import pythoncom
 
 from tools import checkpoints, diagnose, dialogs, dispid, inputs_check, knowledge_tools, model_registry, nodes, probes
+from tools import properties_tools
 from tools.checkpoints import SaveError
 
 logger = logging.getLogger(__name__)
@@ -881,8 +882,10 @@ def check_inputs(manager, session_name: str) -> str:
     app = manager.get_app(session_name)
     if app is None:
         return f"No active session named '{session_name}'."
-    return inputs_check.render(inputs_check.report(app, fault=fault_note(manager, session_name, "check_inputs"),
+    text = inputs_check.render(inputs_check.report(app, fault=fault_note(manager, session_name, "check_inputs"),
                                                    folders=_model_dirs(manager, session_name)))
+    gaps = properties_tools.binary_gap_text(properties_tools.binary_gaps(app))
+    return text + ("\n\n" + gaps if gaps else "")
 
 
 def get_node_value(manager, session_name: str, aspen_path: str) -> str:
