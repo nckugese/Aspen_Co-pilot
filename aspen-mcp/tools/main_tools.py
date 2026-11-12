@@ -633,9 +633,9 @@ def get_flowsheet_topology(manager, session_name: str) -> str:
                     sname = elem.Name          # stream name
                     port_info = str(elem.Value) if elem.Value else ""
                     if "(IN)" in port_info.upper():
-                        stream_dst[sname] = block_name
+                        stream_dst[sname] = f"{block_name} {port_info}"
                     elif "(OUT)" in port_info.upper():
-                        stream_src[sname] = block_name
+                        stream_src[sname] = f"{block_name} {port_info}"
 
         streams_node = app.Tree.FindNode(r"\Data\Streams")
         if streams_node is None:
@@ -646,10 +646,19 @@ def get_flowsheet_topology(manager, session_name: str) -> str:
 
         lines = []
         for i in range(els.Count):
-            stream_name = els.Item(i).Name
+            node = els.Item(i)
+            stream_name = node.Name
+            try:
+                kind = str(node.AttributeValue(6) or "").upper()      # RECORDTYPE: MATERIAL, HEAT, WORK
+            except Exception:
+                kind = ""
+            label = stream_name if kind in ("", "MATERIAL") else f"{stream_name} {kind}"
+            if stream_name not in stream_src and stream_name not in stream_dst:
+                lines.append(f"  [{label}] not connected")
+                continue
             src_label = stream_src.get(stream_name, "(FEED)")
             dst_label = stream_dst.get(stream_name, "(OUT)")
-            lines.append(f"  {src_label} --[{stream_name}]--> {dst_label}")
+            lines.append(f"  {src_label} --[{label}]--> {dst_label}")
 
         return f"Flowsheet topology ({els.Count} streams):\n" + "\n".join(lines)
     except Exception as exc:

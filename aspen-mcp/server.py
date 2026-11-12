@@ -299,8 +299,9 @@ def run_simulation(session_name: str) -> str:
 def get_flowsheet_topology(session_name: str) -> str:
     """Show all stream connections in the flowsheet.
 
-    Returns a list of: source_block --[stream_name]--> destination_block
-    for every stream. Feed streams show (FEED), product streams show (OUT).
+    Returns a list of: source_block port --[stream_name]--> destination_block port
+    for every stream (e.g. COL1 D(OUT) --[DIST]--> (OUT)). Feed streams show (FEED), product
+    streams show (OUT); a heat or work stream carries HEAT / WORK; a stream on no block is "not connected".
     """
     return main_tools.get_flowsheet_topology(manager, session_name)
 
