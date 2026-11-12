@@ -54,33 +54,22 @@ _ENTRIES = {
     "gradient": ("tools.gradient_tools", "run_gradient", "gradient"),
     "grid": ("tools.gridsearch_tools", "run_gridsearch", "grid"),
 }
-# The modules import torch, botorch, skopt, pymoo and scipy (~4 s): loaded on a worker thread
-# (preload, once the server is up; else the first optimize call), never on the event loop.
+# The modules import torch, botorch, skopt, pymoo and scipy (~4 s, ~600 MB): loaded by the first
+# optimize call, on a worker thread, never on the event loop.
 _ALGORITHMS: dict = {}            # key -> (entry point, kind), as load() fills it
 _LOAD_LOCK = threading.Lock()
-PRELOAD_DELAY_S = 2.0             # after startup: the client's handshake first
 
 
 def load() -> dict:
     """Import every algorithm module (once; a key already set is kept) -- on a worker thread."""
     with _LOAD_LOCK:
+        t0, n = time.perf_counter(), len(_ALGORITHMS)
         for key, (mod, name, kind) in _ENTRIES.items():
             if key not in _ALGORITHMS:
                 _ALGORITHMS[key] = (getattr(importlib.import_module(mod), name), kind)
+        if len(_ALGORITHMS) > n:
+            logger.info("optimizer libraries loaded in %.1f s", time.perf_counter() - t0)
     return _ALGORITHMS
-
-
-def preload(delay: float = PRELOAD_DELAY_S) -> None:
-    """load() on a daemon thread, ``delay`` seconds from now (server.py's lifespan)."""
-    def run():
-        time.sleep(delay)
-        t0 = time.perf_counter()
-        try:
-            load()
-            logger.info("optimizer libraries preloaded in %.1f s", time.perf_counter() - t0)
-        except Exception:
-            logger.warning("optimizer libraries not preloaded; the first optimize call loads them", exc_info=True)
-    threading.Thread(target=run, name="optimizer-preload", daemon=True).start()
 
 # Spellings people actually use, after lower-casing and dropping '-', '_' and spaces.
 _ALIASES = {"nsgaii": "nsga2", "nsgaiii": "nsga3", "gridsearch": "grid", "slsqp": "gradient"}
@@ -429,7 +418,7 @@ async def run_optimize(
                 f"Valid: {', '.join(_ENTRIES)}.")
     if key not in _ALGORITHMS:
         try:
-            await asyncio.to_thread(load)          # still loading (preload) or never asked for
+            await asyncio.to_thread(load)          # the first optimize call: the libraries load now
         except Exception as exc:
             logger.error("optimizer libraries could not be loaded", exc_info=True)
             return f"Error: the optimizer libraries could not be loaded: {exc}"
