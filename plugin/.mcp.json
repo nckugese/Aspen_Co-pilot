@@ -3,6 +3,8 @@
     "aspen-plus": {
       "command": "uvx",
       "args": [
+        "--exclude-newer",
+        "2026-10-28T10:37:38Z",
         "--from",
         "aspen-mcp[all] @ git+https://github.com/nckugese/Aspen_Co-pilot@v1.0.0#subdirectory=aspen-mcp",
         "aspen-mcp"

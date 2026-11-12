@@ -158,9 +158,9 @@ you never asked for.
 
 That matters most for published work: an optimization campaign that spans days and sessions
 runs one server version throughout, and that version is a tag you can name in a methods
-section. The plugin pins the server version only; third-party dependency versions (numpy,
-pymoo, torch, …) resolve within their declared ranges when the environment is installed, so
-record them too (`uv pip freeze` in the server's environment) if exact reproduction matters.
+section. The third-party dependencies (numpy, pymoo, torch, …) are pinned with it:
+`--exclude-newer` in `.mcp.json` resolves them as they were when the release was made, so
+every install of a release gets the same versions.
 
 Updates are offered, never applied:
 
@@ -193,7 +193,7 @@ both of those ship inside the plugin. Do the download by hand once, before point
 client at the server, or its first launch will time out:
 
 ```bash
-uvx --from "aspen-mcp[all] @ git+https://github.com/nckugese/Aspen_Co-pilot@v1.0.0#subdirectory=aspen-mcp" aspen-mcp --check
+uvx --exclude-newer 2026-10-28T10:37:38Z --from "aspen-mcp[all] @ git+https://github.com/nckugese/Aspen_Co-pilot@v1.0.0#subdirectory=aspen-mcp" aspen-mcp --check
 ```
 
 It succeeds when the report looks like this (trimmed; your paths and counts differ):
@@ -216,8 +216,9 @@ Any line reading `absent`, `MISSING`, or `NONE` means the download did not finis
 once; if the second run says the same, the cause is network or proxy and a third attempt
 will not fix it.
 
-Bump the tag in both the command above and the config below when you want a newer release —
-on these clients that is a manual step.
+Bump the tag and the `--exclude-newer` time (both from that release's `plugin/.mcp.json`) in
+the command above and the config below when you want a newer release — on these clients that
+is a manual step.
 
 ### Claude Desktop
 
@@ -232,6 +233,8 @@ window is not enough).
     "aspen-plus": {
       "command": "uvx",
       "args": [
+        "--exclude-newer",
+        "2026-10-28T10:37:38Z",
         "--from",
         "aspen-mcp[all] @ git+https://github.com/nckugese/Aspen_Co-pilot@v1.0.0#subdirectory=aspen-mcp",
         "aspen-mcp"
@@ -253,7 +256,7 @@ for all projects, or `.gemini/settings.json` for one. Confirm with `/mcp`.
 ```toml
 [mcp_servers.aspen-plus]
 command = "uvx"
-args = ["--from", "aspen-mcp[all] @ git+https://github.com/nckugese/Aspen_Co-pilot@v1.0.0#subdirectory=aspen-mcp", "aspen-mcp"]
+args = ["--exclude-newer", "2026-10-28T10:37:38Z", "--from", "aspen-mcp[all] @ git+https://github.com/nckugese/Aspen_Co-pilot@v1.0.0#subdirectory=aspen-mcp", "aspen-mcp"]
 ```
 
 ### Porting the workflow knowledge
