@@ -255,9 +255,9 @@ def main() -> None:
         raise SystemExit(standalone.main([a for a in sys.argv[1:] if a != "--workbench"]))
 
     _prepare_path()
-    from server import mcp  # noqa: E402  -- import only after sys.path is prepared
+    import server  # noqa: E402  -- import only after sys.path is prepared
 
-    mcp.run()
+    server.run()
 
 
 if __name__ == "__main__":

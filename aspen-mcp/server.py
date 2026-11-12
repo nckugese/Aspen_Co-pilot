@@ -13,7 +13,9 @@ import logging
 import logging.handlers
 import os
 
+import anyio
 from mcp.server.fastmcp import FastMCP, Context
+from mcp.server.stdio import stdio_server
 from pydantic import BaseModel
 
 # ---------------------------------------------------------------------------
@@ -57,7 +59,7 @@ for _logger_name in ("aspen_manager", "tools"):
 
 from aspen_manager import AspenPlusManager
 from tools import main_tools, flowsheet_tools, value_tools, knowledge_tools, intercept, runlog, external
-from tools import brake, brake_effects, learn, codex_bridge, handoff, doc_index
+from tools import brake, brake_effects, learn, codex_bridge, handoff, doc_index, stdin_pipe
 from tools.properties_tools import (
     get_property_method as _get_prop, set_property_method as _set_prop,
     add_component as _add_comp, remove_component as _rm_comp,
@@ -1203,5 +1205,13 @@ intercept.verify(mcp)
 # Run
 # ------------------------------------------------------------------
 
+def run() -> None:
+    """Serve over stdio as FastMCP.run() does, stdin read by tools.stdin_pipe."""
+    async def serve():
+        async with stdio_server(stdin=stdin_pipe.stdin()) as (read, write):
+            await mcp._mcp_server.run(read, write, mcp._mcp_server.create_initialization_options())
+    anyio.run(serve)
+
+
 if __name__ == "__main__":
-    mcp.run()
+    run()
