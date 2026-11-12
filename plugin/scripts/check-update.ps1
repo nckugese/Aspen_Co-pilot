@@ -74,8 +74,12 @@ try {
     # stamped -- which would make an offline machine re-spawn this every session.
     $prevEap = $ErrorActionPreference
     $ErrorActionPreference = 'Continue'
+    # A hidden background process: git answers on its own, never with a sign-in window, and
+    # gives up on a stalled connection after 20 s.
+    $env:GIT_TERMINAL_PROMPT = '0'
+    $env:GCM_INTERACTIVE     = 'never'
     try {
-        $refs = git ls-remote --tags $repoUrl 2>$null
+        $refs = git -c http.lowSpeedLimit=1 -c http.lowSpeedTime=20 ls-remote --tags $repoUrl 2>$null
         $gitExit = $LASTEXITCODE
     } finally {
         $ErrorActionPreference = $prevEap
