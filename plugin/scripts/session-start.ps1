@@ -30,6 +30,7 @@ $CheckTtlHours = 24
 $IsCodex = $Client -eq 'codex'
 $ClientName = if ($IsCodex) { 'Codex' } else { 'Claude Code' }
 $UpdateCmd  = if ($IsCodex) { 'codex plugin marketplace upgrade aspen-mcp' } else { 'claude plugin update aspen-plus@aspen-mcp' }
+$ReconnectHow = if ($IsCodex) { 'ask them to open a new Codex session.' } else { 'ask them to run /mcp, pick aspen-plus and choose Reconnect.' }
 
 function Send-Result {
     param([string]$Message)
@@ -50,7 +51,38 @@ function Send-Result {
             additionalContext = $Message
         }
     }
-    Write-Output ($payload | ConvertTo-Json -Compress -Depth 4)
+    Write-AsciiJson $payload
+}
+
+function Write-AsciiJson($obj) {
+    # ASCII only (\uXXXX for the rest), as workbench-asks.ps1's Out-Json: Windows PowerShell
+    # writes piped stdout in the console's OEM code page, which turned a Chinese user name in
+    # the install script's path (C:\Users\<name>\...) into bytes the client could not decode.
+    $json = $obj | ConvertTo-Json -Compress -Depth 4
+    $sb = New-Object System.Text.StringBuilder
+    foreach ($ch in $json.ToCharArray()) {
+        if ([int]$ch -gt 127) { [void]$sb.AppendFormat('\u{0:x4}', [int]$ch) } else { [void]$sb.Append($ch) }
+    }
+    Write-Output $sb.ToString()
+}
+
+function Get-CmdPath([string]$Path) {
+    # A path as a .cmd file should hold it: cmd reads a batch file in the console's code page,
+    # so a non-ASCII user name written into it is garbled and the launcher finds nothing. The
+    # profile part is written as %USERPROFILE%, which cmd expands at run time in Unicode.
+    $profileDir = $env:USERPROFILE.TrimEnd('\')
+    if ($Path.StartsWith($profileDir + '\', [System.StringComparison]::OrdinalIgnoreCase)) {
+        return '%USERPROFILE%' + $Path.Substring($profileDir.Length)
+    }
+    return $Path
+}
+
+function Get-CmdText([string[]]$Lines) {
+    # The launcher's text: when a path is still non-ASCII (the plugin outside the profile),
+    # the batch switches cmd to UTF-8 before reading the next line.
+    $text = ($Lines -join "`r`n") + "`r`n"
+    if ($text -match '[^\x00-\x7F]') { $text = "@echo off`r`nchcp 65001 >nul`r`n" + ($text -replace '^@echo off\r\n', '') }
+    return $text
 }
 
 function Get-PinnedRef {
@@ -128,8 +160,8 @@ function Install-CodexLauncher {
     # every update. Records of app-servers no longer running are dropped.
     $dir = Join-Path $env:USERPROFILE '.aspen-mcp'
     New-Item -ItemType Directory -Force -Path $dir | Out-Null
-    $ps1 = Join-Path $PluginRoot 'scripts\codex-workbench.ps1'
-    $cmd = "@echo off`r`npowershell -NoProfile -ExecutionPolicy Bypass -File `"$ps1`" %*`r`n"
+    $ps1 = Get-CmdPath (Join-Path $PluginRoot 'scripts\codex-workbench.ps1')
+    $cmd = Get-CmdText @('@echo off', "powershell -NoProfile -ExecutionPolicy Bypass -File `"$ps1`" %*")
     $dst = Join-Path $dir 'codex-aspen.cmd'
     if (-not (Test-Path -LiteralPath $dst) -or ([System.IO.File]::ReadAllText($dst) -ne $cmd)) {
         [System.IO.File]::WriteAllText($dst, $cmd)
@@ -151,8 +183,8 @@ function Install-WorkbenchLauncher {
     # session: the plugin path moves with every update.
     $dir = Join-Path $env:USERPROFILE '.aspen-mcp'
     New-Item -ItemType Directory -Force -Path $dir | Out-Null
-    $ps1 = Join-Path $PluginRoot 'scripts\aspen-workbench.ps1'
-    $cmd = "@echo off`r`npowershell -NoProfile -ExecutionPolicy Bypass -File `"$ps1`" %*`r`nif errorlevel 1 pause`r`n"
+    $ps1 = Get-CmdPath (Join-Path $PluginRoot 'scripts\aspen-workbench.ps1')
+    $cmd = Get-CmdText @('@echo off', "powershell -NoProfile -ExecutionPolicy Bypass -File `"$ps1`" %*", 'if errorlevel 1 pause')
     $dst = Join-Path $dir 'aspen-workbench.cmd'
     if (-not (Test-Path -LiteralPath $dst) -or ([System.IO.File]::ReadAllText($dst) -ne $cmd)) {
         [System.IO.File]::WriteAllText($dst, $cmd)
@@ -213,6 +245,8 @@ If they agree, run exactly this and show them the output:
 
   powershell -NoProfile -ExecutionPolicy Bypass -File "$installScript"
 
+When it succeeds, $ReconnectHow
+
 If they decline, say plainly that Aspen tools will not work until it is run, and drop the
 subject for the rest of the session -- do not ask again.
 "@
@@ -242,8 +276,8 @@ it only at a natural pause, or if the user brings up Aspen setup or versions the
 When you do raise it, ask whether they want to update. If they agree:
 
   1. Run: $UpdateCmd
-  2. Tell them to restart $ClientName.
-     The next session detects the new version and offers to finish setup by itself.
+  2. Tell them to open a new $ClientName session.
+     That session detects the new version and offers to finish setup by itself.
 
 If they decline, run this so they are not asked again for this release:
 
