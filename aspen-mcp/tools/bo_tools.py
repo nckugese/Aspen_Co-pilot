@@ -366,6 +366,7 @@ async def _run_skopt(
         if resume_records else 0.0
 
     # Seed with initial_seeds if provided
+    cancelled = None             # the client's cancel (CancelledError), passed on at the end
     try:
         if initial_seeds:
             for s in initial_seeds[:n_initial]:
@@ -443,6 +444,8 @@ async def _run_skopt(
     except OptimizationCancelled:
         aborted = True
         logger.info("BO (skopt) cancelled by user")
+    except asyncio.CancelledError as exc:   # the client cancelled the tool call: what ran is
+        aborted, cancelled = True, exc         # still finalized and saved, as for the window's Cancel
 
     wall_time = time.time() - start
     if owns_reporter:
@@ -502,6 +505,8 @@ async def _run_skopt(
             logger.error("Failed to save BO results: %s", e, exc_info=True)
             lines.append(f"\nWarning: failed to save results: {e}")
 
+    if cancelled is not None:    # finalized and saved above: now the cancel goes on
+        raise cancelled
     return {
         "report": "\n".join(lines),
         "pareto": pareto,
@@ -633,6 +638,7 @@ async def _run_botorch(
     total_expected = n_resumed + n_initial_remaining + n_iterations * q
     # Realign the progress window with the true target after resume.
     reporter.set_totals(total_evals=total_expected)
+    cancelled = None             # the client's cancel (CancelledError), passed on at the end
     try:
         for i, x in enumerate(init_pts):
             _evaluate(list(x), 0)
@@ -734,6 +740,8 @@ async def _run_botorch(
     except OptimizationCancelled:
         aborted = True
         logger.info("BO (qLogNEHVI) cancelled by user")
+    except asyncio.CancelledError as exc:   # the client cancelled the tool call: what ran is
+        aborted, cancelled = True, exc         # still finalized and saved, as for the window's Cancel
 
     wall_time = time.time() - start
     if owns_reporter:
@@ -813,6 +821,8 @@ async def _run_botorch(
             logger.error("Failed to save BO results: %s", e, exc_info=True)
             lines.append(f"\nWarning: failed to save results: {e}")
 
+    if cancelled is not None:    # finalized and saved above: now the cancel goes on
+        raise cancelled
     return {
         "report": "\n".join(lines),
         "pareto": pareto,

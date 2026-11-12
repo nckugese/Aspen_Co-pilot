@@ -601,6 +601,7 @@ async def _run_afm_cbo_single(
     else:
         init_pts = lhs_sample(n_initial_remaining, variables) if n_initial_remaining else []
 
+    cancelled = None             # the client's cancel (CancelledError), passed on at the end
     try:
         for i, x in enumerate(init_pts):
             if reporter.poll_cancel():
@@ -742,6 +743,8 @@ async def _run_afm_cbo_single(
     except OptimizationCancelled:
         aborted = True
         logger.info("AFM-CBO (cEI) cancelled by user")
+    except asyncio.CancelledError as exc:   # the client cancelled the tool call: what ran is
+        aborted, cancelled = True, exc         # still finalized and saved, as for the window's Cancel
 
     wall_time = time.time() - start
     if owns_reporter:
@@ -813,6 +816,8 @@ async def _run_afm_cbo_single(
             logger.error("Failed to save AFM-CBO results: %s", e, exc_info=True)
             lines.append(f"\nWarning: failed to save results: {e}")
 
+    if cancelled is not None:    # finalized and saved above: now the cancel goes on
+        raise cancelled
     return {
         "report": "\n".join(lines),
         "pareto": pareto,
@@ -954,6 +959,7 @@ async def _run_afm_cbo_multi(
     else:
         init_pts = lhs_sample(n_initial_remaining, variables) if n_initial_remaining else []
 
+    cancelled = None             # the client's cancel (CancelledError), passed on at the end
     try:
         for i, x in enumerate(init_pts):
             _evaluate(list(x), 0)
@@ -1063,6 +1069,8 @@ async def _run_afm_cbo_multi(
     except OptimizationCancelled:
         aborted = True
         logger.info("AFM-CBO (qLogNEHVI) cancelled by user")
+    except asyncio.CancelledError as exc:   # the client cancelled the tool call: what ran is
+        aborted, cancelled = True, exc         # still finalized and saved, as for the window's Cancel
 
     wall_time = time.time() - start
     if owns_reporter:
@@ -1149,6 +1157,8 @@ async def _run_afm_cbo_multi(
             logger.error("Failed to save AFM-CBO results: %s", e, exc_info=True)
             lines.append(f"\nWarning: failed to save results: {e}")
 
+    if cancelled is not None:    # finalized and saved above: now the cancel goes on
+        raise cancelled
     return {
         "report": "\n".join(lines),
         "pareto": pareto,

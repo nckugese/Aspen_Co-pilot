@@ -233,10 +233,9 @@ async def _run_gradient_core(
         nonlocal aborted, abort_reason, consecutive_fails
         nonlocal best_scalar, best_raw_f
 
-        if reporter.poll_cancel():
-            aborted = True
+        if reporter.poll_cancel():       # then answered as an aborted point below (its "con" too:
+            aborted = True               # the constraint functions read it)
             abort_reason = "Cancelled by user"
-            return {"scalar": PENALTY, "raw_f": [PENALTY] * M}
 
         key = tuple(round(float(v), 10) for v in x)
         if key in cache:
@@ -358,7 +357,7 @@ async def _run_gradient_core(
         abort_reason = "Cancelled by user"
         logger.info("SLSQP cancelled by user")
         from types import SimpleNamespace
-        res = SimpleNamespace(x=x0, message="Cancelled by user")
+        res = SimpleNamespace(message="Cancelled by user")     # no x: the best point seen is reported
     except Exception as exc:
         logger.warning("SLSQP raised exception: %s", exc)
         if owns_reporter:
@@ -370,13 +369,12 @@ async def _run_gradient_core(
     if owns_reporter:
         reporter.finalize(aborted, abort_reason=abort_reason)
 
-    # Extract final point and objectives (from cache if possible)
-    if hasattr(res, "x"):
+    # Extract final point and objectives (from cache if possible). An aborted run's last
+    # iterate (a cancel, too many failures) means nothing: the best feasible point seen is it.
+    x_final = None
+    if not aborted and getattr(res, "x", None) is not None:
         x_final = res.x.tolist() if hasattr(res.x, "tolist") else list(res.x)
-    else:
-        x_final = list(x0)
-    final_key = tuple(round(float(v), 10) for v in x_final)
-    final_data = cache.get(final_key)
+    final_data = cache.get(tuple(round(float(v), 10) for v in x_final)) if x_final is not None else None
     pareto: list[dict] = []
     if final_data and final_data["feasible"] and is_feasible_values(final_data["f"]):
         pareto = [{"x": decode_x(x_final, variables), "f": final_data["f"]}]

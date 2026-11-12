@@ -8748,6 +8748,10 @@ async def _execute(ws: Workspace, manager, tab: dict, dry_run: bool, r: _Runner,
     except _Stopped:
         run["status"] = "stopped"
         r.log(_t(lang, "stopped"), "warn")
+    except asyncio.CancelledError:                     # the caller cancelled (Esc, a client's timeout):
+        run["status"] = "stopped"                      # a Stop -- else the tab shows "running" for good
+        r.log(_t(lang, "stopped"), "warn")
+        raise
     except _Refused as exc:                            # an approval that could not start
         run["status"] = "error"
         r.error = str(exc)
