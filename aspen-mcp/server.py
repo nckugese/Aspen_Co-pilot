@@ -70,6 +70,7 @@ from tools.reaction_tools import (
     remove_reaction as _rm_rxn,
 )
 from tools.chemistry_tools import create_chemistry as _create_chemistry
+from tools import optimize_dispatch as _optimize_dispatch
 from tools.optimize_dispatch import run_optimize as _run_optimize
 from tools import workbench_tools as _wb
 from tools.error_record import record_error as _record_error
@@ -110,6 +111,7 @@ async def _lifespan(_app):
         task = asyncio.get_running_loop().create_task(_wb.reconnect(manager))
     except Exception:
         logging.getLogger("tools.workbench_tools").warning("workbench: no reconnect", exc_info=True)
+    _optimize_dispatch.preload()           # torch, botorch, skopt, pymoo: on a worker thread
     try:
         yield {}
     finally:

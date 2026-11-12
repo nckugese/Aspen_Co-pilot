@@ -15,8 +15,12 @@ own validation, preview and reporting. This module only
 
 from __future__ import annotations
 
+import asyncio
+import importlib
 import inspect
 import logging
+import threading
+import time
 from typing import TYPE_CHECKING
 
 from tools import main_tools
@@ -30,15 +34,6 @@ from tools._common_eval import (
     obj_label,
     resolve_resume,
 )
-from tools.afm_cbo_tools import run_afm_cbo
-from tools.bo_tools import run_bo
-from tools.cbo_tools import run_cbo
-from tools.de_tools import run_de
-from tools.gradient_tools import run_gradient
-from tools.gridsearch_tools import run_gridsearch
-from tools.nsga3_tools import run_nsga3
-from tools.optimization_tools import run_optimization
-from tools.pso_tools import run_pso
 
 if TYPE_CHECKING:
     from mcp.server.fastmcp import Context
@@ -46,19 +41,46 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 # algorithm key -> (entry point, how eval_budget is split)
-_ALGORITHMS = {
-    "nsga2": (run_optimization, "population"),
-    "nsga3": (run_nsga3, "population"),
-    "de": (run_de, "population"),
-    "gde3": (run_de, "population"),
-    "pso": (run_pso, "swarm"),
-    "mopso": (run_pso, "swarm"),
-    "bo": (run_bo, "surrogate"),
-    "cbo": (run_cbo, "surrogate"),
-    "afmcbo": (run_afm_cbo, "surrogate"),
-    "gradient": (run_gradient, "gradient"),
-    "grid": (run_gridsearch, "grid"),
+_ENTRIES = {
+    "nsga2": ("tools.optimization_tools", "run_optimization", "population"),
+    "nsga3": ("tools.nsga3_tools", "run_nsga3", "population"),
+    "de": ("tools.de_tools", "run_de", "population"),
+    "gde3": ("tools.de_tools", "run_de", "population"),
+    "pso": ("tools.pso_tools", "run_pso", "swarm"),
+    "mopso": ("tools.pso_tools", "run_pso", "swarm"),
+    "bo": ("tools.bo_tools", "run_bo", "surrogate"),
+    "cbo": ("tools.cbo_tools", "run_cbo", "surrogate"),
+    "afmcbo": ("tools.afm_cbo_tools", "run_afm_cbo", "surrogate"),
+    "gradient": ("tools.gradient_tools", "run_gradient", "gradient"),
+    "grid": ("tools.gridsearch_tools", "run_gridsearch", "grid"),
 }
+# The modules import torch, botorch, skopt, pymoo and scipy (~4 s): loaded on a worker thread
+# (preload, once the server is up; else the first optimize call), never on the event loop.
+_ALGORITHMS: dict = {}            # key -> (entry point, kind), as load() fills it
+_LOAD_LOCK = threading.Lock()
+PRELOAD_DELAY_S = 2.0             # after startup: the client's handshake first
+
+
+def load() -> dict:
+    """Import every algorithm module (once; a key already set is kept) -- on a worker thread."""
+    with _LOAD_LOCK:
+        for key, (mod, name, kind) in _ENTRIES.items():
+            if key not in _ALGORITHMS:
+                _ALGORITHMS[key] = (getattr(importlib.import_module(mod), name), kind)
+    return _ALGORITHMS
+
+
+def preload(delay: float = PRELOAD_DELAY_S) -> None:
+    """load() on a daemon thread, ``delay`` seconds from now (server.py's lifespan)."""
+    def run():
+        time.sleep(delay)
+        t0 = time.perf_counter()
+        try:
+            load()
+            logger.info("optimizer libraries preloaded in %.1f s", time.perf_counter() - t0)
+        except Exception:
+            logger.warning("optimizer libraries not preloaded; the first optimize call loads them", exc_info=True)
+    threading.Thread(target=run, name="optimizer-preload", daemon=True).start()
 
 # Spellings people actually use, after lower-casing and dropping '-', '_' and spaces.
 _ALIASES = {"nsgaii": "nsga2", "nsgaiii": "nsga3", "gridsearch": "grid", "slsqp": "gradient"}
@@ -402,9 +424,15 @@ async def run_optimize(
     and ``start`` (the values before the run, as ``values``).
     """
     key = _normalize(algorithm)
-    if key not in _ALGORITHMS:
+    if key not in _ENTRIES:
         return (f"Error: unknown algorithm '{algorithm}'. "
-                f"Valid: {', '.join(_ALGORITHMS)}.")
+                f"Valid: {', '.join(_ENTRIES)}.")
+    if key not in _ALGORITHMS:
+        try:
+            await asyncio.to_thread(load)          # still loading (preload) or never asked for
+        except Exception as exc:
+            logger.error("optimizer libraries could not be loaded", exc_info=True)
+            return f"Error: the optimizer libraries could not be loaded: {exc}"
     finish = str(finish or "restore").strip().lower()
     if finish not in FINISH:
         return f"Error: unknown finish '{finish}'. Valid: {', '.join(FINISH)}."
