@@ -38,7 +38,7 @@ Search for the error keyword in this order and **stop at the first match**:
 | Path | Purpose |
 |------|---------|
 | `\Data\Results Summary\Run-Status\Output\PER_ERROR` | Full simulation error text |
-| `\Data\Blocks\{name}\Output\BLKSTAT` | 0 = OK, 1 = error |
+| `\Data\Blocks\{name}\Output\BLKSTAT` | 0 = OK; any other value = warnings or errors (read BLKMSG / PER_ERROR) |
 | `\Data\Blocks\{name}\Output\BLKMSG` | Short block error summary |
 | `\Data\Blocks\{name}\Output\PER_ERROR` | Full block error details |
 | `\Data\Convergence\Convergence\{solver}\Output\ERR_TOL2` | Per-iteration convergence history (should trend to 0) |

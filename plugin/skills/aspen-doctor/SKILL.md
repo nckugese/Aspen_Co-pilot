@@ -56,7 +56,7 @@ for.
 are ordinary:
 
 - **The server is still connecting.** It takes several seconds -- `uvx` resolves the git
-  ref, then 56 tools go through the handshake. A search run before that finishes comes
+  ref, then 52 tools go through the handshake. A search run before that finishes comes
   back empty. If the session has said any server is "still connecting", wait and search
   again before concluding anything.
 - **The name is namespaced.** Installed through the plugin, the tools are prefixed
