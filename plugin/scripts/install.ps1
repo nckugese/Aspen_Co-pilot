@@ -49,6 +49,10 @@ if (-not (Test-Path -LiteralPath $mcpPath)) {
 try {
     $cfg  = Get-Content -LiteralPath $mcpPath -Raw -Encoding UTF8 | ConvertFrom-Json
     $spec = $cfg.mcpServers.'aspen-plus'.args | Where-Object { $_ -like '*git+*' } | Select-Object -First 1
+    # The client's own command line, word for word: warming anything else (another flag, an
+    # extra) would prepare an environment the client then does not use.
+    $launchCmd  = [string]$cfg.mcpServers.'aspen-plus'.command
+    $launchArgs = @($cfg.mcpServers.'aspen-plus'.args)
 } catch {
     Write-Fail "Could not parse $mcpPath -- $($_.Exception.Message)"
     exit 1
@@ -111,6 +115,21 @@ if (-not (Get-Command uvx -ErrorAction SilentlyContinue)) {
 }
 Write-Ok ((uvx --version 2>&1 | Select-Object -First 1) -replace '\s+$', '')
 
+# uv fetches a git+https source with the git command; without it uv fails with "Git executable
+# not found" -- here and at every later server start -- which reads like a network problem.
+Write-Step "Checking git"
+if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
+    Write-Fail "git is not resolvable from this process."
+    Write-Host ""
+    Write-Host "  uv needs it to fetch the server's source from GitHub. Install it, then open a NEW terminal"
+    Write-Host "  (and quit and reopen the client, if it was started before the install):"
+    Write-Host "    winget install --id=Git.Git -e"
+    Write-Host ""
+    Write-Host "  Re-run this script once git --version works."
+    exit 1
+}
+Write-Ok ((git --version 2>&1 | Select-Object -First 1) -replace '\s+$', '')
+
 # --- 3. download and verify --------------------------------------------------
 Write-Step "Downloading and verifying (about 200 MB on a cold cache; 1-3 minutes)"
 Write-Host "  Progress appears below. A long pause with no output is the download running."
@@ -124,7 +143,7 @@ Write-Host ""
 $prevEap = $ErrorActionPreference
 $ErrorActionPreference = 'Continue'
 try {
-    & uvx --from $spec aspen-mcp --check
+    & $launchCmd @launchArgs --check
     $checkExit = $LASTEXITCODE
 } finally {
     $ErrorActionPreference = $prevEap
@@ -145,6 +164,6 @@ Set-AspenState @{ setupCompletedFor = $pinned }
 Write-Host ""
 Write-Ok "Setup complete for $pinned"
 Write-Host ""
-Write-Host "Restart the client (Claude Code or Codex) so it starts the server from the warm cache."
+Write-Host "Start the server from the warm cache: /mcp -> aspen-plus -> Reconnect (Codex: open a new session)."
 Write-Host "Then run the aspen-doctor skill if you want the full pass/fail check."
 exit 0

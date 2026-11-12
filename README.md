@@ -55,8 +55,9 @@ The workbench has English and Chinese interfaces, and it also runs without an AI
 
 ## Install
 
-You need **Windows**, a licensed **Aspen Plus**, and **[uv](https://docs.astral.sh/uv/)**
-(`winget install --id=astral-sh.uv -e`; it brings its own Python).
+You need **Windows**, a licensed **Aspen Plus**, **[uv](https://docs.astral.sh/uv/)**
+(`winget install --id=astral-sh.uv -e`; it brings its own Python) and **[Git](https://git-scm.com/)**
+(`winget install --id=Git.Git -e`).
 
 **Claude Code:**
 
@@ -68,8 +69,8 @@ claude plugin install aspen-plus@aspen-mcp
 **Codex:** `codex plugin marketplace add nckugese/Aspen_Co-pilot`, then enable **Aspen Plus** in
 `/plugins` and trust its hooks in `/hooks`.
 
-Then restart the client. In the first session it offers to finish setup (about 200 MB: Python,
-the server and the optimizer libraries); say yes, and restart once more. `/aspen-doctor`
+Then open a new session. It offers to finish setup (about 200 MB: Python, the server and the
+optimizer libraries); say yes, then run `/mcp` → `aspen-plus` → **Reconnect** (Codex: open a new session). `/aspen-doctor`
 checks the result.
 
 The plugin pins one release, so nothing changes until you update it

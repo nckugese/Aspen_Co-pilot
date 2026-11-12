@@ -55,8 +55,9 @@ PSO、DE/GDE3、勾配法（SLSQP）、グリッドサーチ、3 種類のベイ
 
 ## インストール
 
-必要なものは **Windows**、ライセンスのある **Aspen Plus**、そして **[uv](https://docs.astral.sh/uv/)**
-です（`winget install --id=astral-sh.uv -e`。Python は uv が用意します）。
+必要なものは **Windows**、ライセンスのある **Aspen Plus**、**[uv](https://docs.astral.sh/uv/)**
+（`winget install --id=astral-sh.uv -e`。Python は uv が用意します）、そして **[Git](https://git-scm.com/)**
+です（`winget install --id=Git.Git -e`）。
 
 **Claude Code:**
 
@@ -68,8 +69,8 @@ claude plugin install aspen-plus@aspen-mcp
 **Codex:** `codex plugin marketplace add nckugese/Aspen_Co-pilot` を実行し、`/plugins` で
 **Aspen Plus** を有効にして、`/hooks` でそのフックを信頼してください。
 
-その後、クライアントを再起動します。最初のセッションでセットアップの完了を提案されます（約 200 MB：
-Python、サーバー、最適化ライブラリ）。承諾したら、もう一度再起動してください。`/aspen-doctor`
+その後、新しいセッションを開きます。セットアップの完了を提案されます（約 200 MB：
+Python、サーバー、最適化ライブラリ）。承諾したら、`/mcp` → `aspen-plus` → **Reconnect** を実行してください（Codex は新しいセッションを開きます）。`/aspen-doctor`
 で結果を確認できます。
 
 プラグインは 1 つのリリースに固定されているため、更新するまで何も変わりません

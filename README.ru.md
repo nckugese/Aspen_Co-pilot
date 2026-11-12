@@ -61,8 +61,9 @@ LLM-агенту, который сам управляет программой,
 
 ## Установка
 
-Нужны **Windows**, лицензионный **Aspen Plus** и **[uv](https://docs.astral.sh/uv/)**
-(`winget install --id=astral-sh.uv -e`; он устанавливает собственный Python).
+Нужны **Windows**, лицензионный **Aspen Plus**, **[uv](https://docs.astral.sh/uv/)**
+(`winget install --id=astral-sh.uv -e`; он устанавливает собственный Python) и **[Git](https://git-scm.com/)**
+(`winget install --id=Git.Git -e`).
 
 **Claude Code:**
 
@@ -74,8 +75,9 @@ claude plugin install aspen-plus@aspen-mcp
 **Codex:** `codex plugin marketplace add nckugese/Aspen_Co-pilot`, затем включите **Aspen Plus**
 в `/plugins` и разрешите его хуки в `/hooks`.
 
-Затем перезапустите клиент. В первом сеансе он предложит завершить настройку (около 200 МБ:
-Python, сервер и библиотеки оптимизации); согласитесь и перезапустите клиент ещё раз.
+Затем откройте новый сеанс. Он предложит завершить настройку (около 200 МБ:
+Python, сервер и библиотеки оптимизации); согласитесь, а затем выполните `/mcp` → `aspen-plus` → **Reconnect**
+(Codex: откройте новый сеанс).
 `/aspen-doctor` проверит результат.
 
 Плагин закреплён за одним релизом, поэтому ничего не изменится, пока вы его не обновите

@@ -1,6 +1,6 @@
 ---
 name: aspen-doctor
-description: Check the Aspen Plus MCP setup (uv, server connection, COM, optimizer extras, docs). Use after installing or updating the plugin, when an Aspen tool call actually errors, or when `claude mcp list` shows the server failed. Not because tools are not listed yet -- they load on demand; search for them first.
+description: Check the Aspen Plus MCP setup (uv, git, server connection, COM, optimizer extras, docs). Use after installing or updating the plugin, when an Aspen tool call actually errors, or when `claude mcp list` shows the server failed. Not because tools are not listed yet -- they load on demand; search for them first.
 argument-hint: "[--fix]"
 allowed-tools: [Bash, Read, Glob]
 ---
@@ -17,7 +17,7 @@ a plain install command, run it after the user agrees. Never run a repair withou
 
 Run these in order and collect results; do not stop at the first failure.
 
-### 1. uv is installed
+### 1. uv and git are installed
 
 ```
 uvx --version
@@ -46,6 +46,9 @@ Report which of the two it is. Never recommend the install command without check
 because a reinstall on the second state produces no change and looks like the tool is
 broken.
 
+**git.** `git --version` must work too: uv fetches the server's source with it. Missing:
+`winget install --id=Git.Git -e`, then the same hand-off as for uv.
+
 ### 2. The `aspen-plus` MCP server is connected
 
 Search for a tool by name -- `list_aspen_sessions` is a good probe. Do not judge by the
@@ -70,7 +73,8 @@ failure.
 
 Repair path (only once `Failed to connect` is confirmed):
 - Confirm the plugin is installed and enabled: `claude plugin list`.
-- If the session predates the plugin install, a client restart fixes it.
+- If the session predates the plugin install, a new session fixes it.
+- If setup has completed (check 8 passes), have the user run `/mcp` -> `aspen-plus` -> **Reconnect**.
 - If it reads `Failed to connect`, this is almost always check 1's stale-environment case
   rather than a broken install -- the client cannot resolve `uvx` even though uv is
   installed and on the persisted PATH. Restarting the client is not always enough, since
@@ -129,7 +133,7 @@ and has already produced a false failure. What matters is whether a lookup works
 exercises the real path end to end.
 
 A refusal or an empty answer is the failure signal. It usually means the plugin's agent is
-not loaded (see check 2 -- the same restart fixes both) or the installed package shipped
+not loaded (see check 2 -- the same new session fixes both) or the installed package shipped
 without its docs, which a re-run of the install command in check 6 repairs.
 
 ### 6. Optional optimizer extras
@@ -137,8 +141,8 @@ without its docs, which a re-run of the install command in check 6 repairs.
 The default install is `aspen-mcp[all]`: `[opt]` (NSGA-II/III, PSO, DE, gradient, grid
 search) plus `[bo]` (BO, CBO, AFM-CBO — torch, botorch, gpytorch).
 
-Every optimizer imports its library inside the call rather than at startup, so a missing
-tier does **not** stop the server: the tools still appear in the list and fail only when
+Every optimizer library is imported behind a guard, so a missing tier does **not** stop
+the server: the tools still appear in the list and fail only when
 used. That silent-until-used behaviour is exactly why this check matters even when the
 session looks healthy.
 
@@ -156,7 +160,7 @@ test the live server.
 
 Repair: a tier reported absent almost always means setup never completed and the client
 started the server from a partial cache. Ask the user, then run `scripts/install.ps1` as in
-check 2, and have them restart the client. If a tier is deliberately not wanted, check that
+check 2, and have them run `/mcp` -> `aspen-plus` -> **Reconnect**. If a tier is deliberately not wanted, check that
 `.mcp.json`'s `--from` argument still requests it.
 
 ### 7. Pinch analysis backend

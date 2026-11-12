@@ -57,8 +57,9 @@ El workbench tiene interfaz en inglés y en chino (no en español), y también f
 
 ## Instalación
 
-Necesita **Windows**, una licencia de **Aspen Plus** y **[uv](https://docs.astral.sh/uv/)**
-(`winget install --id=astral-sh.uv -e`; trae su propio Python).
+Necesita **Windows**, una licencia de **Aspen Plus**, **[uv](https://docs.astral.sh/uv/)**
+(`winget install --id=astral-sh.uv -e`; trae su propio Python) y **[Git](https://git-scm.com/)**
+(`winget install --id=Git.Git -e`).
 
 **Claude Code:**
 
@@ -70,8 +71,9 @@ claude plugin install aspen-plus@aspen-mcp
 **Codex:** `codex plugin marketplace add nckugese/Aspen_Co-pilot`, luego habilite **Aspen Plus** en
 `/plugins` y confíe en sus hooks en `/hooks`.
 
-Después reinicie el cliente. En la primera sesión ofrece terminar la configuración (unos 200 MB: Python,
-el servidor y las bibliotecas del optimizador); acepte y reinicie una vez más. `/aspen-doctor`
+Después abra una sesión nueva. Ofrece terminar la configuración (unos 200 MB: Python,
+el servidor y las bibliotecas del optimizador); acepte y luego ejecute `/mcp` → `aspen-plus` → **Reconnect**
+(Codex: abra una sesión nueva). `/aspen-doctor`
 comprueba el resultado.
 
 El plugin fija una versión, así que nada cambia hasta que usted lo actualice

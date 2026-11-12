@@ -55,8 +55,9 @@ DE/GDE3, 경사법(SLSQP), 그리드 탐색, 그리고 3가지 베이지안 방�
 
 ## 설치
 
-필요한 것은 **Windows**, 라이선스가 있는 **Aspen Plus**, 그리고 **[uv](https://docs.astral.sh/uv/)**
-입니다(`winget install --id=astral-sh.uv -e`. Python은 uv가 함께 설치합니다).
+필요한 것은 **Windows**, 라이선스가 있는 **Aspen Plus**, **[uv](https://docs.astral.sh/uv/)**
+(`winget install --id=astral-sh.uv -e`. Python은 uv가 함께 설치합니다), 그리고 **[Git](https://git-scm.com/)**
+입니다(`winget install --id=Git.Git -e`).
 
 **Claude Code:**
 
@@ -68,8 +69,8 @@ claude plugin install aspen-plus@aspen-mcp
 **Codex:** `codex plugin marketplace add nckugese/Aspen_Co-pilot`을 실행한 뒤, `/plugins`에서
 **Aspen Plus**를 활성화하고 `/hooks`에서 해당 훅을 신뢰하도록 설정합니다.
 
-그런 다음 클라이언트를 다시 시작합니다. 첫 세션에서 설치 마무리를 제안합니다(약 200 MB: Python,
-서버, 최적화 라이브러리). 수락한 뒤 한 번 더 다시 시작합니다. `/aspen-doctor`로
+그런 다음 새 세션을 엽니다. 설치 마무리를 제안합니다(약 200 MB: Python,
+서버, 최적화 라이브러리). 수락한 뒤 `/mcp` → `aspen-plus` → **Reconnect**를 실행합니다(Codex는 새 세션을 엽니다). `/aspen-doctor`로
 결과를 확인할 수 있습니다.
 
 플러그인은 하나의 릴리스에 고정되어 있으므로, 업데이트하기 전에는 아무것도 바뀌지 않습니다

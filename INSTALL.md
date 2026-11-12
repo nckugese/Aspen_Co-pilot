@@ -15,6 +15,7 @@ The full setup guide. The [README](README.md) has the short version.
   it drives your own installation over the COM API.
 - **[uv](https://docs.astral.sh/uv/)** — fetches a matching Python and every dependency
   for you. You do not need to install Python yourself.
+- **[Git](https://git-scm.com/)** — uv fetches the server's source from GitHub with it.
 
 ## Install — Claude Code and Codex
 
@@ -23,8 +24,8 @@ cmd, or Git Bash — and none of them is a slash command. Each step states how t
 worked, so an agent can run the whole thing and check itself.
 
 **Two steps cannot be done from inside a session** — installing uv changes `PATH` only for
-processes started afterwards, and a client only picks up a newly installed plugin on
-restart. Both are marked **HANDS OFF TO USER** below. An agent that reaches one must stop
+processes started afterwards, and a client only picks up a newly installed plugin in a
+new session. Both are marked **HANDS OFF TO USER** below. An agent that reaches one must stop
 and ask; there is no way to work around either from within the session, and continuing
 past them produces a *Failed to connect* that looks like a broken install.
 
@@ -38,17 +39,29 @@ Expect `Apwn.Document` plus a versioned entry such as `Apwn.Document.41.0`. Noth
 returned means Aspen Plus is not installed or its COM registration is broken — stop, and
 say so. This project cannot install or repair Aspen Plus.
 
-### 2. Install uv
+### 2. Install uv and git
 
 ```bash
 uvx --version
 ```
 
 Check `uvx`, not `uv` — the client launches the server with a bare `uvx`, and that is the
-name that has to resolve. If it prints a version, skip to step 3. Otherwise:
+name that has to resolve. If it prints a version, go on to the git check below. Otherwise:
 
 ```bash
 winget install --id=astral-sh.uv -e
+```
+
+Then check git:
+
+```bash
+git --version
+```
+
+If it prints no version, install it:
+
+```bash
+winget install --id=Git.Git -e
 ```
 
 > **HANDS OFF TO USER.** Ask the user to **open a new terminal**, and to restart the MCP
@@ -82,13 +95,13 @@ and enabling **Aspen Plus** from `/plugins`. Codex then asks the user to trust t
 hooks once in `/hooks`; say yes, or step 4 will not offer itself. Codex gets the
 `aspen-doc` subagent from the second session on — see [Hooks on Codex](#hooks-on-codex).
 
-> **HANDS OFF TO USER.** Ask the user to fully restart the client. A session that was
+> **HANDS OFF TO USER.** Ask the user to open a new session. A session that was
 > already open when the plugin was installed does not pick up its MCP server, and
 > `/aspen-doctor` will report the server as not connected even though it is healthy.
 
 ### 4. Say yes when it offers to finish setup
 
-On the first session after the restart, the plugin notices that the environment has not
+In the new session, the plugin notices that the environment has not
 been set up for the version it pins, and asks whether to do it now. Say yes. It downloads
 about 200 MB — Python, the server, and the optimizer libraries — and takes one to three
 minutes, with progress on screen.
@@ -106,11 +119,11 @@ which says nothing about a download. Moving the download off the startup path is
 the failure impossible rather than merely unlikely. The same reasoning is why the pinned
 version never changes on its own: see [Updating](#updating).
 
-Once it finishes, restart the client one more time so the server starts from the warm cache.
+Once it finishes, run `/mcp` → `aspen-plus` → **Reconnect** so the server starts from the warm cache (Codex: open a new session).
 
 ### 5. Verify
 
-In the restarted client, from **any folder**, run `/aspen-doctor`. It checks uv, the MCP
+Then, from **any folder**, run `/aspen-doctor`. It checks uv, git, the MCP
 connection, Aspen COM registration, the docs and user-data roots, the optimizer extras, the
 pinch backend, and whether setup matches the pinned version, then prints a pass/fail table.
 
@@ -164,7 +177,7 @@ To take an update:
 claude plugin update aspen-plus@aspen-mcp
 ```
 
-Then restart the client. The new version pins a new tag, so the next session offers to
+Then open a new session. The new version pins a new tag, so that session offers to
 finish setup exactly as it did on first install — the same path, not a special case.
 
 ## Install — other MCP clients
@@ -361,7 +374,9 @@ Codex's config from loading. Remove the line again when you work without the wor
 - Outside a plugin client, run `aspen-mcp --check` (the `uvx` command in
   [Install — other MCP clients](#install--other-mcp-clients)).
 - *Failed to connect* right after installing usually means the client was not restarted after
-  uv or the plugin was installed (steps 2 and 3), or setup (step 4) has not finished.
+  uv was installed (step 2), no new session was opened after the plugin was installed (step 3),
+  or setup (step 4) has not finished. After setup, run `/mcp` → `aspen-plus` → **Reconnect**; if the connection keeps timing
+  out, start the client with `MCP_TIMEOUT=120000` set.
 - The server log is `~/.aspen-mcp/aspen_mcp.log`. For anything else, open an issue at
   <https://github.com/nckugese/Aspen_Co-pilot/issues>.
 

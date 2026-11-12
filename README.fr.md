@@ -66,8 +66,9 @@ sans jetons).
 
 ## Installation
 
-Il vous faut **Windows**, une licence **Aspen Plus** et **[uv](https://docs.astral.sh/uv/)**
-(`winget install --id=astral-sh.uv -e` ; il apporte son propre Python).
+Il vous faut **Windows**, une licence **Aspen Plus**, **[uv](https://docs.astral.sh/uv/)**
+(`winget install --id=astral-sh.uv -e` ; il apporte son propre Python) et **[Git](https://git-scm.com/)**
+(`winget install --id=Git.Git -e`).
 
 **Claude Code :**
 
@@ -79,9 +80,9 @@ claude plugin install aspen-plus@aspen-mcp
 **Codex :** `codex plugin marketplace add nckugese/Aspen_Co-pilot`, puis activez **Aspen Plus**
 dans `/plugins` et accordez votre confiance à ses hooks dans `/hooks`.
 
-Redémarrez ensuite le client. Lors de la première session, il propose de terminer
+Ouvrez ensuite une nouvelle session. Elle propose de terminer
 l'installation (environ 200 Mo : Python, le serveur et les bibliothèques d'optimisation) ;
-acceptez, puis redémarrez encore une fois. `/aspen-doctor` vérifie le résultat.
+acceptez, puis lancez `/mcp` → `aspen-plus` → **Reconnect** (Codex : ouvrez une nouvelle session). `/aspen-doctor` vérifie le résultat.
 
 Le plugin est figé sur une version, donc rien ne change tant que vous ne le mettez pas à jour
 (`claude plugin update aspen-plus@aspen-mcp`) ; il vous prévient lorsqu'une version plus récente
