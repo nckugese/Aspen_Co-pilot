@@ -15,11 +15,13 @@ spoil each other's results.
 
 Workspace folder ``~/.aspen-mcp/workbench/``:
 
-  state.json    written only here. The window renders it as soon as it changes.
+  state.json    written only by the server that serves the window (owner.json). The window
+                renders it as soon as it changes.
   heartbeat     written every second while the sync loop runs, by a thread that keeps
                 going while a call holds the loop: what the AI and programs are doing and
                 when the loop last came round (tools/activity.py).
-  events.jsonl  appended only by the window: edits, notes, tab changes, run requests.
+  events.jsonl  appended only by the window: edits, notes, tab changes, run requests;
+                started anew once read to its end past _EVENTS_MAX.
   prefs.json    written only by the window: its panel sizes, drafts and one-time hints.
   runs/<tab>/   optimization results.
 
@@ -295,7 +297,9 @@ _LANGS = ("en", "zh")
 _HISTORY = 50            # program versions kept per tab for undo
 _LOG_LINES = 2000        # run log lines kept: a long iteration logs hundreds per pass
 STANDALONE = False       # tools/standalone.py sets it: this process serves the window with no AI client
-_OWNER = "owner.json"    # {"pid", "srv", "root", "t"} of the server whose sync loop serves the window
+_OWNER = "owner.json"    # {"pid", "srv", "root", "t", "client"?} of the server whose sync loop serves the window
+_SESSION_KEEP_S = 30 * 86400   # a session no tab names leaves state.json this long after it was last used
+_EVENTS_MAX = 256 * 1024 # events.jsonl drained to its end past this: a new one is started
 _TELL_MAX = 10           # brake messages kept for the AI while no client session is known
 _TELL_LINES = 6          # changes a resume message lists
 _PAUSE_S = 0.2           # a paused program looks for the window's press this often
@@ -3114,16 +3118,46 @@ def _unplaced(loose: list) -> list:
     return [{k: v for k, v in b.items() if k not in ("x", "y")} if isinstance(b, dict) else b for b in loose]
 
 
-def _pid_alive(pid: int) -> bool:
+def _pid_alive(pid: int, born_by: float | None = None) -> bool:
+    """``pid`` runs; ``born_by`` (Unix time): and it started by then, not a later process
+    Windows gave the PID."""
     import ctypes
     k32 = ctypes.windll.kernel32
     handle = k32.OpenProcess(0x1000, False, pid)        # PROCESS_QUERY_LIMITED_INFORMATION
     if not handle:
         return False
-    code = ctypes.c_ulong()
+    code, times = ctypes.c_ulong(), [ctypes.c_ulonglong() for _ in range(4)]   # (FILETIMEs)
     ok = k32.GetExitCodeProcess(handle, ctypes.byref(code))
+    if ok and born_by is not None:
+        ok = k32.GetProcessTimes(handle, *map(ctypes.byref, times))
     k32.CloseHandle(handle)
+    if born_by is not None and ok and (times[0].value - 116444736000000000) / 1e7 > born_by:
+        return False
     return bool(ok) and code.value == 259               # STILL_ACTIVE
+
+
+def _window_running(pid_file: Path) -> bool:
+    """window.pid names the workbench window still running: its process started before it
+    wrote the file (2 s slack), not one that got its PID later."""
+    try:
+        born_by = pid_file.stat().st_mtime + 2.0
+        return _pid_alive(int(pid_file.read_text(encoding="utf-8")), born_by)
+    except (OSError, ValueError):
+        return False
+
+
+def _mtime(path: Path) -> int | None:
+    try:
+        return os.stat(path).st_mtime_ns
+    except OSError:
+        return None
+
+
+def _size(path: Path) -> int:
+    try:
+        return os.path.getsize(path)
+    except OSError:
+        return 0
 
 
 def _idle_run() -> dict:
@@ -3319,11 +3353,14 @@ class Workspace:
         self.dir.mkdir(parents=True, exist_ok=True)
         self.state_path = self.dir / "state.json"
         self.events_path = self.dir / "events.jsonl"
+        self.seen = _mtime(self.state_path)               # state.json as this process last read or wrote it
         try:
             with open(self.state_path, encoding="utf-8") as f:
                 self.state = json.load(f)
         except (FileNotFoundError, ValueError):
-            self.state = {}
+            # no state: the window's old events were another state's, so they are not replayed
+            self.state = {"events_offset": _size(self.events_path)}
+        self.unsaved = False                             # a save that failed: the sync loop tries again
         s = self.state
         for key, default in (("rev", 0), ("lang", "en"), ("tabs", []), ("active", None),
                              ("sessions", {}), ("open_sessions", []), ("events_offset", 0)):
@@ -3399,6 +3436,9 @@ class Workspace:
 
     # -- persistence ------------------------------------------------------
     def save(self) -> None:
+        if _owner_other() is not None:                  # only the server serving the window writes it
+            return
+        self._prune_sessions()
         self.state["rev"] += 1
         self.state["saved_at"] = time.time()
         self.state["listening"] = channel is not None and listening   # the window: Ask AI arrives at once
@@ -3412,15 +3452,58 @@ class Workspace:
         if root is not None and (shown is root or shown.get("parent") == root["id"]):
             root["front"] = shown["id"]
         text = json.dumps(self.state, ensure_ascii=False)
-        tmp = self.state_path.with_suffix(".tmp")
-        tmp.write_text(text, encoding="utf-8")
-        for _ in range(20):                # the window may be reading the old file
-            try:
-                os.replace(tmp, self.state_path)
-                return
-            except PermissionError:
-                time.sleep(0.05)
-        logger.warning("workbench: could not replace %s", self.state_path)
+        tmp = self.state_path.with_name(f"state.{os.getpid()}.tmp")    # (one per process)
+        written = False
+        try:
+            for _ in range(5):             # the window may be reading the old file
+                try:
+                    if not written:
+                        tmp.write_text(text, encoding="utf-8")
+                        written = True
+                    os.replace(tmp, self.state_path)
+                    self.unsaved, self.seen = False, _mtime(self.state_path)
+                    return
+                except FileNotFoundError:
+                    written = False
+                    time.sleep(0.01)
+                except PermissionError:
+                    time.sleep(0.01)
+            err = "still in use"
+        except OSError as exc:
+            err = exc
+        if not self.unsaved:
+            logger.warning("workbench: could not write %s (%s); trying again on the next pass", self.state_path, err)
+        self.unsaved = True
+
+    def _prune_sessions(self) -> None:
+        """Drop the sessions no open or archived tab names and none used for _SESSION_KEEP_S
+        (one with no ``used`` stamp counts as used now)."""
+        now, sessions = int(time.time()), self.state["sessions"]
+        keep = {t.get("session") for t in self.state["tabs"]} | set(self.state.get("open_sessions") or ())
+        keep |= self.arch.sessions()
+        for name, sess in list(sessions.items()):
+            if not isinstance(sess, dict):
+                continue
+            if not isinstance(sess.get("used"), (int, float)):
+                sess["used"] = now
+            elif name not in keep and now - sess["used"] > _SESSION_KEEP_S:
+                del sessions[name]
+
+    def behind(self) -> bool:
+        """Another process wrote state.json since this one read or wrote it."""
+        now = _mtime(self.state_path)
+        return now is not None and now != self.seen
+
+    def reload(self) -> None:
+        """Another server serves the window: its state.json as it last wrote it, for reading here
+        (this server writes none of it; it makes its workspace anew before serving the window)."""
+        try:
+            with open(self.state_path, encoding="utf-8") as f:
+                st = json.load(f)
+        except (OSError, ValueError):
+            return
+        if isinstance(st, dict) and isinstance(st.get("tabs"), list) and isinstance(st.get("sessions"), dict):
+            self.state, self.seen = st, None
 
     def beat(self) -> None:
         """The loop came round: the beacon writes the heartbeat soon; with no beacon (a
@@ -3437,11 +3520,7 @@ class Workspace:
         it keeps watching the same folder and reconnects on its own."""
         if self.proc is not None and self.proc.poll() is None:
             return True
-        try:
-            pid = int((self.dir / "window.pid").read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return False
-        return _pid_alive(pid)
+        return _window_running(self.dir / "window.pid")
 
     # -- the brakes (tools/brake.py) --------------------------------------
     def _brake_changed(self) -> None:
@@ -3609,6 +3688,7 @@ class Workspace:
 
     def session(self, name: str) -> dict:
         sess = self.state["sessions"].setdefault(name, {})
+        sess["used"] = int(time.time())                  # (_prune_sessions)
         for key, default in (("flowsheet", None), ("notes", []), ("status", {}), ("units", {}),
                              ("values", {}), ("aspen_layout", None), ("aspen_layout_req", None),
                              ("fs_layout", None), ("model", None), ("sim", None), ("saved", None),
@@ -4842,17 +4922,20 @@ class Workspace:
             return False
         try:
             with open(self.events_path, "rb") as f:
-                f.seek(self.state["events_offset"])
+                size = os.fstat(f.fileno()).st_size
+                if self.state["events_offset"] > size:     # (a new file since: from its start)
+                    self.state["events_offset"] = 0
+                start = self.state["events_offset"]
+                f.seek(start)
                 data = f.read()
         except FileNotFoundError:
             return False
-        if not data:
-            return False
-        end = data.rfind(b"\n")
-        if end < 0:
-            return False                     # a line still being written
-        chunk = data[: end + 1]
+        chunk = data[: data.rfind(b"\n") + 1]            # (not a line still being written)
         self.state["events_offset"] += len(chunk)
+        if self.state["events_offset"] == size > _EVENTS_MAX:
+            chunk += self._events_cut()                  # (the offset back to 0 once cut)
+        if not chunk and self.state["events_offset"] == start:
+            return False
         for line in chunk.decode("utf-8", errors="replace").splitlines():
             try:
                 self._apply(json.loads(line))
@@ -4861,6 +4944,26 @@ class Workspace:
         self._cap_all()
         self.save()
         return True
+
+    def _events_cut(self) -> bytes:
+        """events.jsonl read to its end and past _EVENTS_MAX: renamed away, so the window's next
+        event starts a new one (the rename fails while the window has the file open: next pass);
+        returns the lines it got after the last read. The offset goes back to 0."""
+        old = self.events_path.with_name(f"events.{os.getpid()}.old")
+        try:
+            os.replace(self.events_path, old)
+        except OSError:
+            return b""
+        tail = b""
+        try:
+            with open(old, "rb") as f:
+                f.seek(self.state["events_offset"])
+                tail = f.read()
+            os.remove(old)
+        except OSError:
+            pass
+        self.state["events_offset"] = 0
+        return tail[: tail.rfind(b"\n") + 1]
 
     def _apply(self, ev: dict) -> None:
         s, kind = self.state, ev.get("type")
@@ -6288,6 +6391,16 @@ def _workspace() -> Workspace:
     if _WS is None:
         _WS = Workspace()
     return _WS
+
+
+def _serving_workspace() -> Workspace:
+    """The workspace this server is to serve the window from: made anew from state.json when
+    another server wrote it since (this one's copy is out of date) and nothing runs here."""
+    global _WS
+    ws = _WS
+    if ws is not None and (ws.task is None or ws.task.done()) and not ws.runs and ws.behind():
+        _WS = None
+    return _workspace()
 
 
 # ---------------------------------------------------------------------------
@@ -9360,7 +9473,7 @@ async def _sync_loop(ws: Workspace, manager) -> None:
             _stuck_left(ws)
             if ws.says or ws.brake.cards:
                 await _tell(ws, manager)
-            if changed or ws.brake_dirty:
+            if changed or ws.brake_dirty or ws.unsaved:
                 ws.save()
             if ws.closed and not ws.runs and not ws.window_alive():
                 return
@@ -9409,9 +9522,12 @@ def _owner() -> dict | None:
 
 
 def _owner_other() -> dict | None:
-    """owner.json when it names another server that is alive, else None."""
+    """owner.json when it names another server that is alive (started before it wrote the
+    file: a later process with its PID is not it), else None."""
     o = _owner()
-    return o if o is not None and o["pid"] != os.getpid() and _pid_alive(o["pid"]) else None
+    t = o.get("t") if o is not None else None
+    born_by = t + 2.0 if isinstance(t, (int, float)) else None
+    return o if o is not None and o["pid"] != os.getpid() and _pid_alive(o["pid"], born_by) else None
 
 
 def _claim() -> bool:
@@ -9423,7 +9539,8 @@ def _claim() -> bool:
     tmp = path.with_name(f"{_OWNER}.{os.getpid()}.tmp")
     try:
         tmp.write_text(json.dumps({"pid": os.getpid(), "srv": journal.srv(), "root": str(_PKG),
-                                   "t": round(time.time(), 3), **({"standalone": True} if STANDALONE else {})}),
+                                   "t": round(time.time(), 3), **({"standalone": True} if STANDALONE else {}),
+                                   **({"client": _CLIENT["name"]} if _CLIENT["name"] else {})}),
                        encoding="utf-8")
         os.replace(tmp, path)
     except OSError:
@@ -9440,9 +9557,23 @@ def _release() -> None:
             pass
 
 
+def _owner_who(o: dict) -> str:
+    return (f"{o['client'] + ', ' if o.get('client') else ''}pid {o.get('pid')}, running from "
+            f"{o.get('root') or o.get('srv') or '?'}")
+
+
 def _refused_owner(o: dict) -> str:
-    return (f"Error: the workbench window is served by another Aspen server (pid {o.get('pid')}, running from "
-            f"{o.get('root') or o.get('srv') or '?'}). Use that server's tools, or close its window first.")
+    return (f"Error: the workbench window is served by another Aspen server ({_owner_who(o)}). Use that server's "
+            "tools, or close its window first.")
+
+
+def _not_owner(o: dict) -> str:
+    """workbench_edit while another server serves the window (its state.json is that server's)."""
+    if o.get("standalone"):
+        return (f"Not applied: the standalone workbench (pid {o.get('pid')}) serves the window. Call again once "
+                "it has handed the window over.")
+    return (f"Not applied: the workbench window is served by another Aspen server ({_owner_who(o)}). Answer from "
+            "that client's session, or ask the user to close the workbench window and then call open_workbench here.")
 
 
 def _served(ws) -> bool:
@@ -9680,11 +9811,7 @@ def _window_up(fresh: bool = False) -> bool:
     key = (st.st_mtime_ns, st.st_size)
     if not fresh and _NO_WINDOW["key"] == key and time.monotonic() < _NO_WINDOW["until"]:
         return False
-    try:
-        up = _pid_alive(int(pid_file.read_text(encoding="utf-8"))) and not _served_elsewhere() \
-            and _owner_other() is None
-    except (OSError, ValueError):
-        up = False
+    up = _window_running(pid_file) and not _served_elsewhere() and _owner_other() is None
     if not up:
         _NO_WINDOW.update(key=key, until=time.monotonic() + _LIVE_S)
     return up
@@ -9705,8 +9832,8 @@ def ensure_live(manager, fresh: bool = False) -> Workspace | None:
         return None
     if not _window_up(fresh):
         return None
-    made = ws is None
-    ws = _workspace()
+    ws, old = _serving_workspace(), ws
+    made = ws is not old
     _serve(ws, manager)
     for name in manager.session_names():
         if ws.tabs_for(name):
@@ -9733,7 +9860,7 @@ def after_tool(manager, session: str | None, refresh: str | None) -> None:
     results | values, None: nothing -- once the burst of calls is over (Workspace.later). A
     call that names no session (open, create, close) refreshes every session a tab shows.
     First the change group an Ask AI note led to goes on the note (_bind)."""
-    if _WS is not None and _bind(_WS):
+    if _WS is not None and _BOUND and _owner_other() is None and _bind(_serving_workspace()):
         _WS.save()
     ws = ensure_live(manager)
     if ws is None or not refresh:
@@ -9865,7 +9992,7 @@ def open_workbench_now(manager, session_name: str, new_tab: bool = False,
     other = _owner_other()                    # one server serves the window (its brakes)
     if other is not None:
         return _refused_owner(other)
-    ws = _workspace()
+    ws = _serving_workspace()
     ws.drain()
     if lang in _LANGS:
         ws.state["lang"] = lang
@@ -10020,7 +10147,7 @@ def set_session_mode(name: str, mode: str) -> None:
     its state is that server's)."""
     if mode not in SESSION_MODES or _owner_other() is not None:
         return
-    ws = _workspace()
+    ws = _serving_workspace()
     ws.drain()
     ws.session(name)["mode"] = mode
     ws.save()
@@ -10200,10 +10327,14 @@ def _read_notes(ws: Workspace, asked: list) -> None:
 
 
 def workbench_read(manager, session_name: str | None = None, tab: str | None = None) -> str:
-    ws = _workspace()
-    ws.drain()
-    if _bind(ws):
-        ws.save()
+    if _owner_other() is not None:               # another server's window: its state as it wrote it
+        ws = _workspace()
+        ws.reload()
+    else:
+        ws = _serving_workspace()
+        ws.drain()
+        if _bind(ws):
+            ws.save()
     t, err = _resolve(ws, session_name, tab)
     mkey, kept = ws.arch_tab(tab) if err and tab else (None, None)
     if kept is not None and not (session_name and kept.get("session") != session_name):
@@ -10332,7 +10463,10 @@ def workbench_edit(
     lang: str | None = None,
     proposal: dict | None = None,
 ) -> str:
-    ws = _workspace()
+    other = _owner_other()
+    if other is not None:
+        return _not_owner(other)
+    ws = _serving_workspace()
     ws.drain()
     try:
         sp = proposals.spec(proposal) if proposal is not None else None
@@ -10884,7 +11018,7 @@ async def _run_or_wait(task: asyncio.Task, tab: dict):
 
 async def workbench_run(manager, session_name: str | None = None, tab: str | None = None,
                         dry_run: bool = True) -> str:
-    ws = _workspace()
+    ws = _serving_workspace()
     ws.drain()
     t, err = _resolve(ws, session_name, tab)
     if err:

@@ -6,10 +6,11 @@ Under `~/.aspen-mcp/workbench/`:
 
 | File | Written by | Holds |
 |---|---|---|
-| `state.json` | server | Tabs, programs (with loose stacks) and their versions, requests, run logs, tables, optimization results, each session's flowsheet, arrangement and journal summary, `catalog` |
-| `events.jsonl` | window | The window's events (below) |
+| `state.json` | the server that serves the window | Tabs, programs (with loose stacks) and their versions, requests, run logs, tables, optimization results, each session's flowsheet, arrangement and journal summary (a session no tab names leaves 30 days after its last use), `catalog` |
+| `events.jsonl` | window | The window's events (below); started anew once the server has read past 256 KB of it |
+| `window.pid` | window | The window's process id while it is open |
 | `heartbeat` | server | About once a second while it serves the window: `{"v": 1, "t", "pid", "loop", "act", "last", "holders"}` (calls in flight, the last one ended, who holds each session). Older than 6 s: the server is gone; `loop` 2.5 s behind `t`: busy |
-| `owner.json` | server | `{"pid", "srv", "root", "t"}` of the server that serves the window; `"standalone": true` when that is the standalone workbench (below) |
+| `owner.json` | server | `{"pid", "srv", "root", "t", "client"}` of the server that serves the window; `"standalone": true` when that is the standalone workbench (below) |
 | `handoff.json` | the standalone workbench and an AI client's server | The standalone workbench's sessions and window going to an AI client's server (below) |
 | `prefs.json` | window | Panel sizes, layers, drafts, one-time hints, per-model view choices (`wb.*` keys) |
 | `learn.json` | server | Learning mode's flag ([review.md](review.md#learning-mode)) |

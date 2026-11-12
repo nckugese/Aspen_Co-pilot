@@ -114,6 +114,11 @@ class Archive:
         """The model's entries, as kept (do not change them)."""
         return self._index(mkey)["entries"]
 
+    def sessions(self) -> set:
+        """The sessions the archived tabs name."""
+        self._m()
+        return {e.get("session") for idx in self._idx.values() for e in idx["entries"]}
+
     def has(self, mkey: str) -> bool:
         self._m()
         return bool(self._index(mkey)["entries"]) or (self._dir(mkey) / "model.json").exists()
