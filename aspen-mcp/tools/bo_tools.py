@@ -564,6 +564,11 @@ async def _run_botorch(
 
     X_train: list[list[float]] = []
     Y_train: list[list[float]] = []  # sign-flipped so qLogNEHVI maximizes all
+    # Each row's own verdict. A constraint violation is scored 1e8*(1+excess), under the 1e9
+    # that is_feasible_values reads as a penalty, so the value alone would pass most
+    # violations (excess < 9) as feasible; a resumed pymoo row keeps real values with
+    # feasible=0. Both tests together decide what counts.
+    F_train: list[bool] = []
     time_offset: float = 0.0         # set when resuming, keeps CSV time_s cumulative
 
     def _evaluate(x: list[float], it_num: int) -> bool:
@@ -590,6 +595,7 @@ async def _run_botorch(
         y_max = [w * f for f, w in zip(f_vals, weights)]
         X_train.append(decoded)
         Y_train.append(y_max)
+        F_train.append(bool(feasible))
         return feasible
 
     start = time.time()
@@ -602,6 +608,7 @@ async def _run_botorch(
                              rec["reason"], rec["detail"]))
             X_train.append(list(x))
             Y_train.append([w * f for f, w in zip(f_vals, weights)])
+            F_train.append(bool(feas))
             stats.record(rec["reason"] or ("ok" if feas else "not_converged"))
         n_initial_remaining = max(0, n_initial - len(resume_records))
         logger.info("BO botorch: replayed %d records, %d LHS init remain",
@@ -627,7 +634,8 @@ async def _run_botorch(
         for i, x in enumerate(init_pts):
             _evaluate(list(x), 0)
             reporter.update_sync(
-                0, stats.total, f"Initial LHS {stats.total}/{total_expected}", _best_f(Y_train, weights),
+                0, stats.total, f"Initial LHS {stats.total}/{total_expected}",
+                _best_f(Y_train, weights, F_train),
             )
             if ctx:
                 try:
@@ -660,7 +668,7 @@ async def _run_botorch(
 
                 # Reference point from observed Y (penalty rows skipped to avoid
                 # extreme refs that wreck hypervolume scaling)
-                feas_mask_list = [is_feasible_values(row) for row in Y_train]
+                feas_mask_list = [ok and is_feasible_values(row) for row, ok in zip(Y_train, F_train)]
                 feas_mask_t = torch.tensor(feas_mask_list, dtype=torch.bool, device=device)
                 Y_feas = Y[feas_mask_t] if feas_mask_t.any() else Y
                 Y_ref = (Y_feas.min(dim=0).values
@@ -711,7 +719,7 @@ async def _run_botorch(
                 reporter.update_sync(
                     it + 1, stats.total,
                     f"BO {stats.total}/{total_expected} (q={q})",
-                    _best_f(Y_train, weights),
+                    _best_f(Y_train, weights, F_train),
                 )
                 if ctx:
                     try:
@@ -733,7 +741,7 @@ async def _run_botorch(
     if Y_train:
         # Only consider points that aren't massive penalty values
         raw_f = [[w * y for y, w in zip(row, weights)] for row in Y_train]
-        feasible_mask = [is_feasible_values(row) for row in raw_f]
+        feasible_mask = [ok and is_feasible_values(row) for row, ok in zip(raw_f, F_train)]
         if any(feasible_mask):
             Y_feasible = torch.tensor(
                 [row for row, ok in zip(Y_train, feasible_mask) if ok],
@@ -818,13 +826,16 @@ async def _run_botorch(
 # Helpers
 # ---------------------------------------------------------------------------
 
-def _best_f(Y_train: list[list[float]], weights: tuple[float, ...]) -> list[float] | None:
-    """Return best-so-far raw objective values from the sign-flipped Y (max-internal)."""
+def _best_f(Y_train: list[list[float]], weights: tuple[float, ...],
+            F_train: list[bool] | None = None) -> list[float] | None:
+    """Return best-so-far raw objective values from the sign-flipped Y (max-internal),
+    over the rows ``F_train`` marks feasible (all rows when it is None)."""
     if not Y_train:
         return None
     # Y_train stores y_max = w * f, so recover f = w * y_max (since w in {-1, +1})
     raw = [[w * y for y, w in zip(row, weights)] for row in Y_train]
-    feasible = [r for r in raw if is_feasible_values(r)]
+    oks = F_train if F_train is not None else [True] * len(raw)
+    feasible = [r for r, ok in zip(raw, oks) if ok and is_feasible_values(r)]
     if not feasible:
         return None
     best = list(feasible[0])
