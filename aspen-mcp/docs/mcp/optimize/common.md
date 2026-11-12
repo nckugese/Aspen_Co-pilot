@@ -19,6 +19,7 @@ Every algorithm takes the same problem definition; the method files list only th
 | `output_dir` | str | None | Folder for the run's files (below); None saves nothing, except `grid` |
 | `resume_from` | str | None | `bo`, `cbo`, `afmcbo` only: [bayesian.md](bayesian.md#resume) |
 | `finish` | `restore`, `best`, `last` | `restore` | Where the model is left (below) |
+| `eval_timeout` | seconds | None | Longest Aspen run of one evaluation; a longer one is stopped and counted as `timeout` |
 
 ## Variables, objectives, constraints
 
@@ -60,6 +61,7 @@ Each evaluation reinitializes the run first, so it never starts from the previou
 | `ok` | Ran, every value read, every constraint met |
 | `set_fail` | A variable write was refused |
 | `run_fail` | The run call raised on every attempt (`max_retries`) |
+| `timeout` | The run took longer than `eval_timeout` and was stopped |
 | `com_error` | The same with a COM error; 3 in a row stop the run (`ABORTED`) |
 | `not_converged` | Aspen's run status reports errors; `error_detail` holds the failing blocks' messages |
 | `obj_read_fail` | An objective or constraint field holds no number |

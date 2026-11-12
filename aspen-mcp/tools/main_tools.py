@@ -5,11 +5,14 @@ reinit / run / save / list_node_children contain COM logic directly.
 
 from __future__ import annotations
 
+import asyncio
 import glob
 import logging
 import os
 import re
 import time
+
+import pythoncom
 
 from tools import checkpoints, diagnose, dialogs, dispid, inputs_check, knowledge_tools, model_registry, nodes, probes
 from tools.checkpoints import SaveError
@@ -177,46 +180,139 @@ def _model_dirs(manager, session_name: str) -> list[str]:
     return [os.path.dirname(os.path.abspath(f))] if f else []
 
 
-def run_simulation(manager, session_name: str) -> str:
-    """Run the simulation in a given session.
+RUN_POLL_S = 0.25          # how often a run's end is looked for
 
-    Checks that all required inputs are complete before running,
-    matching the behavior of the Aspen Plus UI Run button.
-    """
+
+def stop_engine(app, wait_s: float = 30.0) -> bool:
+    """Engine.Stop() and wait, pumping COM messages, until the run has ended (live V15: ~0.4 s);
+    False when it is still running after ``wait_s``."""
+    try:
+        app.Engine.Stop()
+    except Exception:
+        logger.warning("Engine.Stop failed", exc_info=True)
+    t0 = time.perf_counter()
+    while time.perf_counter() - t0 < wait_s:
+        try:
+            if not app.Engine.IsRunning:
+                return True
+        except Exception:
+            return True
+        pythoncom.PumpWaitingMessages()
+        time.sleep(0.1)
+    return False
+
+
+def run_engine_sync(app, timeout=None) -> str:
+    """One run: Run2(True) -- it returns at once -- then wait for its end, pumping COM messages
+    (Aspen's post-run callback comes through them); past ``timeout`` seconds the run is stopped.
+    "done" | "timeout". The caller suppresses dialogs."""
+    t0 = time.perf_counter()
+    app.Run2(True)
+    while app.Engine.IsRunning:
+        pythoncom.PumpWaitingMessages()
+        if timeout and time.perf_counter() - t0 > timeout:
+            stop_engine(app)
+            return "timeout"
+        time.sleep(RUN_POLL_S)
+    pythoncom.PumpWaitingMessages()
+    return "done"
+
+
+async def run_engine(app, timeout=None) -> str:
+    """run_engine_sync yielding to the event loop between its polls (COM stays on this thread); a
+    cancel of the caller stops the run, then goes on."""
+    t0 = time.perf_counter()
+    app.Run2(True)
+    try:
+        while app.Engine.IsRunning:
+            pythoncom.PumpWaitingMessages()
+            if timeout and time.perf_counter() - t0 > timeout:
+                stop_engine(app)
+                return "timeout"
+            await asyncio.sleep(RUN_POLL_S)
+    except asyncio.CancelledError:
+        stop_engine(app)
+        raise
+    pythoncom.PumpWaitingMessages()
+    return "done"
+
+
+def _run_prepare(manager, session_name: str):
+    """(app, None, context) when the session may run now, else (None, the answer, None): the same
+    COMPSTATUS scan as check_inputs, so the two verdicts agree (tools/inputs_check.py; the root
+    \\Data is deliberately not read). A flagged block is read the way the GUI reads it and
+    scanned again before it is believed (refresh); an open required port and the translator's
+    known traps refuse too: Aspen runs nothing then."""
     app = manager.get_app(session_name)
     if app is None:
-        return f"No active session named '{session_name}'."
+        return None, f"No active session named '{session_name}'.", None
     refused = fault_refusal(manager, session_name)
     if refused:
-        return refused
-    try:
-        # The same COMPSTATUS scan as check_inputs, so the two verdicts agree
-        # (tools/inputs_check.py; the root \Data is deliberately not read). A flagged block is
-        # read the way the GUI reads it and scanned again before it is believed (refresh); an
-        # open required port and the translator's known traps refuse too: Aspen runs nothing then.
+        return None, refused, None
+    sc = inputs_check.scan(app, ports=True)
+    if inputs_check.refusal_paths(sc) and inputs_check.refresh(app, sc):
         sc = inputs_check.scan(app, ports=True)
-        if inputs_check.refusal_paths(sc) and inputs_check.refresh(app, sc):
-            sc = inputs_check.scan(app, ports=True)
-        incomplete = inputs_check.refusal_names(sc)
-        traps = inputs_check.traps(app, _model_dirs(manager, session_name))
-        if incomplete or traps:
-            msg = f"Cannot run simulation '{session_name}': "
-            if incomplete:
-                msg += (f"required inputs are incomplete under: {', '.join(incomplete)}. "
-                        "Use check_inputs for details.")
-            if traps:
-                msg += ("\n" if incomplete else "") + "Aspen's input translator would reject:\n  - " + "\n  - ".join(traps)
-            return msg
+    incomplete = inputs_check.refusal_names(sc)
+    traps = inputs_check.traps(app, _model_dirs(manager, session_name))
+    if incomplete or traps:
+        msg = f"Cannot run simulation '{session_name}': "
+        if incomplete:
+            msg += (f"required inputs are incomplete under: {', '.join(incomplete)}. "
+                    "Use check_inputs for details.")
+        if traps:
+            msg += ("\n" if incomplete else "") + "Aspen's input translator would reject:\n  - " + "\n  - ".join(traps)
+        return None, msg, None
+    his_dirs = list(dict.fromkeys(_model_dirs(manager, session_name) + [os.getcwd()]))
+    return app, None, (his_dirs, _his_marks(his_dirs), time.time(), time.perf_counter())
 
-        his_dirs = list(dict.fromkeys(_model_dirs(manager, session_name) + [os.getcwd()]))
-        his_marks, t_wall = _his_marks(his_dirs), time.time()
-        t0 = time.perf_counter()
+
+def _timeout_of(timeout):
+    try:
+        return float(timeout) if timeout is not None and float(timeout) > 0 else None
+    except (TypeError, ValueError):
+        return None
+
+
+def run_simulation(manager, session_name: str, timeout=None) -> str:
+    """Run the simulation in a given session -- on this thread, waiting for the end (the
+    workbench's own runs) -- after the same checks as the GUI's Run button. ``timeout``: seconds
+    after which the run is stopped."""
+    try:
+        app, answer, ctx = _run_prepare(manager, session_name)
+        if answer is not None:
+            return answer
         with dialogs.suppressed(app):
-            app.Run2()
-            # Wait for simulation to finish (Run2 may return asynchronously)
-            while app.Engine.IsRunning:
-                time.sleep(0.5)
+            how = run_engine_sync(app, _timeout_of(timeout))
+        return _run_report(app, session_name, ctx, how, timeout)
+    except Exception as exc:
+        logger.error("Failed to run simulation '%s': %s", session_name, exc, exc_info=True)
+        return f"Failed to run simulation '{session_name}'. Error: {exc}"
 
+
+async def run_simulation_async(manager, session_name: str, timeout=None) -> str:
+    """run_simulation for the AI's tool: the event loop goes on during the run, and a cancel of
+    the call stops it."""
+    try:
+        app, answer, ctx = _run_prepare(manager, session_name)
+        if answer is not None:
+            return answer
+        with dialogs.suppressed(app):
+            how = await run_engine(app, _timeout_of(timeout))
+        return _run_report(app, session_name, ctx, how, timeout)
+    except Exception as exc:
+        logger.error("Failed to run simulation '%s': %s", session_name, exc, exc_info=True)
+        return f"Failed to run simulation '{session_name}'. Error: {exc}"
+
+
+def _run_report(app, session_name: str, ctx, how: str, timeout) -> str:
+    """The answer to a run that took place: its status, and when it did not end well what the
+    blocks and loops say."""
+    his_dirs, his_marks, t_wall, t0 = ctx
+    if how == "timeout":
+        return (f"Simulation '{session_name}' stopped after {_timeout_of(timeout):g} s (timeout): the run did not "
+                "finish and its results are partial. Run it again with a longer timeout, or check its "
+                "convergence settings first (convergence/convergence.md).")
+    try:
         # Auto-check run status; only dig deeper when it says warnings or errors (probes.run_state:
         # the verdict the journal and the workbench give the same lines). A line Aspen writes
         # after every clean run ("Properties estimation was never executed") is only information.

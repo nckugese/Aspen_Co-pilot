@@ -30,6 +30,7 @@ from tools._common_eval import (
     confirm_run,
     eval_expression,
     eval_observer,
+    eval_timeout as eval_timeout_var,
     load_resume_records,
     obj_label,
     resolve_resume,
@@ -79,7 +80,7 @@ _MIN_OBJECTIVES = {"nsga3": 2, "gde3": 2, "mopso": 2}
 
 # Passed at the top level of ``optimize``, never through ``options``.
 _SHARED = {"manager", "session_name", "variables", "objectives", "constraints", "seed",
-           "max_retries", "dry_run", "output_dir", "ctx", "resume_from", "finish", "report"}
+           "max_retries", "dry_run", "output_dir", "ctx", "resume_from", "finish", "report", "eval_timeout"}
 
 # Where the model is left when the run ends (see _finish).
 FINISH = ("restore", "best", "last")
@@ -400,6 +401,7 @@ async def run_optimize(
     ctx: "Context | None" = None,
     finish: str | None = "restore",
     report: dict | None = None,
+    eval_timeout: float | None = None,
 ) -> str:
     """Entry point for the ``optimize`` MCP tool.
 
@@ -510,6 +512,7 @@ async def run_optimize(
     seen, count0 = _Seen(), getattr(manager, "eval_count", 0)
     text = ""
     token = eval_observer.set(seen)
+    ttok = eval_timeout_var.set(main_tools._timeout_of(eval_timeout))   # the finish's re-run too
     try:
         result = await fn(manager, **kwargs)
     finally:                         # a cancel or an error still puts the model back
@@ -535,4 +538,5 @@ async def run_optimize(
             report.update(rep, algorithm=key, evaluations=seen.n, feasible=len(seen.feasible), start=start)
         if text:
             logger.info("optimize: %s", text)
+        eval_timeout_var.reset(ttok)
     return f"{result}\n\n{text}" if text else result

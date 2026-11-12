@@ -166,7 +166,8 @@ TOOLS: dict[str, Spec] = {
     "list_aspen_sessions":    Spec("read"),
     "reinit_simulation":      Spec("run", True, probe="run:reinit", refresh="results", undo="none", phase="aspen",
                                    **_W, **_R),
-    "run_simulation":         Spec("run", probe="run", refresh="results", undo="none", phase="aspen", **_W),
+    "run_simulation":         Spec("run", probe="run", refresh="results", undo="none", phase="aspen",
+                                   writer="ai"),          # yields to the loop while Aspen runs: holds its session
     "get_flowsheet_topology": Spec("read"),
     "get_stream_table":       Spec("read", phase="aspen"),
     "save_simulation":        Spec("file", True, probe="file", undo="checkpoint", phase="aspen", risk="save_other",

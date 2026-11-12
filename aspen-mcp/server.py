@@ -290,9 +290,13 @@ def reinit_simulation(session_name: str) -> str:
 
 
 @tool()
-def run_simulation(session_name: str) -> str:
-    """Run the simulation in a given session"""
-    return main_tools.run_simulation(manager, session_name)
+async def run_simulation(session_name: str, timeout: int = None) -> str:
+    """Run the simulation in a given session.
+
+    timeout: seconds after which the run is stopped; omitted = no limit. Cancelling the call
+    stops the run too.
+    """
+    return await main_tools.run_simulation_async(manager, session_name, timeout)
 
 
 @tool()
@@ -917,6 +921,7 @@ async def optimize(
     output_dir: str = None,
     resume_from: str = None,
     finish: str = "restore",
+    eval_timeout: int = None,
     ctx: Context = None,
 ) -> str:
     """Optimize (or map) an Aspen Plus flowsheet with one external algorithm.
@@ -956,6 +961,8 @@ async def optimize(
                  into the GP without Aspen calls; its config.json restores variables,
                  objectives and constraints, so they may be omitted.
     finish:      'restore' (default) | 'best' | 'last' -- where the model is left
+    eval_timeout: seconds one evaluation's Aspen run may take; a longer one is stopped and
+                 counted as a failed point ('timeout'). Omitted = no limit.
     Full guide: docs/mcp/optimize/index.md, then the method's own doc.
     """
     rep: dict = {}
@@ -964,7 +971,7 @@ async def optimize(
         variables=variables, objectives=objectives, constraints=constraints,
         eval_budget=eval_budget, options=options, seed=seed,
         max_retries=max_retries, dry_run=dry_run, output_dir=output_dir,
-        resume_from=resume_from, finish=finish, ctx=ctx, report=rep,
+        resume_from=resume_from, finish=finish, ctx=ctx, report=rep, eval_timeout=eval_timeout,
     )
     intercept.annotate(report=rep)                # the journal's summary of this optimization
     return res

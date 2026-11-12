@@ -322,6 +322,8 @@ class OptimizationCancelled(RuntimeError):
 # ``optimize`` dispatcher sets it to know whether the model was touched and which point
 # to leave it at. Unset (an entry point called directly), nothing is called.
 eval_observer: contextvars.ContextVar = contextvars.ContextVar("eval_observer", default=None)
+# Seconds one Aspen run of an optimization may take before it is stopped (optimize's eval_timeout).
+eval_timeout: contextvars.ContextVar = contextvars.ContextVar("eval_timeout", default=None)
 
 
 def status_failed(status_msg: str) -> bool:
@@ -349,9 +351,9 @@ def confirm_run(app, manager=None, session=None) -> tuple[str, str]:
             with dialogs.suppressed(app):
                 if attempt:
                     app.Reinit()
-                app.Run2()
-                while app.Engine.IsRunning:
-                    time.sleep(0.5)
+                if main_tools.run_engine_sync(app, eval_timeout.get()) == "timeout":
+                    detail = f"stopped after {eval_timeout.get():g} s (eval_timeout)"
+                    continue
             status = main_tools._check_run_status(app) or ""
         except Exception as exc:
             detail = f"{type(exc).__name__}: " + " ".join(str(exc).split())
@@ -487,9 +489,11 @@ def evaluate_x(
     for attempt in range(max_retries):
         try:
             with dialogs.suppressed(app):
-                app.Run2()
-                while app.Engine.IsRunning:
-                    time.sleep(0.5)
+                how = main_tools.run_engine_sync(app, eval_timeout.get())
+            if how == "timeout":                  # stopped: a failed point of its own, not retried
+                _dbg(f"TIMEOUT after {eval_timeout.get():g} s")
+                return _done("timeout", _penalty(), False, INFEASIBLE_VIOLATION,
+                             f"stopped after {eval_timeout.get():g} s (eval_timeout)")
             run_ok = True
             break
         except Exception as exc:
