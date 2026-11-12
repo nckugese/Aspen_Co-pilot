@@ -116,6 +116,46 @@ def _bad_expression(objectives, constraints) -> str | None:
     return None
 
 
+_DIRECTIONS = ("minimize", "maximize")
+_INT_TYPES, _FLOAT_TYPES = ("int", "integer"), ("float", "real", "continuous")
+
+
+def _normalized(variables, objectives) -> tuple[list | None, list | None, str | None]:
+    """(variables, objectives, None) as copies with each objective's ``direction`` and each
+    variable's ``type`` in the one spelling every algorithm compares against ("minimize" /
+    "maximize"; "int" or no type), or (.., .., error). Every module tests
+    ``direction == "maximize"``: anything else ("max", "maximise") would minimize while the
+    reports print it as given, and a type other than "int" would write fractions to an
+    integer field -- so neither is guessed at, it is refused before any Aspen run."""
+    objs = []
+    for i, o in enumerate(objectives or []):
+        if not isinstance(o, dict):
+            objs.append(o)
+            continue
+        d = str(o.get("direction") or "minimize").strip().lower()
+        if d not in _DIRECTIONS:
+            return variables, objectives, (
+                f"Error: objective {i + 1} has direction {o.get('direction')!r}; "
+                f"use 'minimize' or 'maximize'.")
+        objs.append({**o, "direction": d})
+    vars_ = []
+    for i, v in enumerate(variables or []):
+        if not isinstance(v, dict) or v.get("type") is None:
+            vars_.append(v)
+            continue
+        t = str(v["type"]).strip().lower()
+        if t in _INT_TYPES:
+            vars_.append({**v, "type": "int"})
+        elif t in _FLOAT_TYPES:
+            vars_.append({k: x for k, x in v.items() if k != "type"})
+        else:
+            return variables, objectives, (
+                f"Error: variable {i + 1} ({v.get('aspen_path')}) has type {v['type']!r}; "
+                f"use 'int', or leave type out for a continuous variable.")
+    return (vars_ if variables is not None else None,
+            objs if objectives is not None else None, None)
+
+
 def _resumed_count(resume_from: str, variables, objectives) -> int:
     """Evaluations already in a resume source; 0 if it cannot be read (the run reports why)."""
     try:
@@ -392,6 +432,10 @@ async def run_optimize(
             objectives = objectives or cfg.get("objectives")
             if constraints is None:
                 constraints = cfg.get("constraints") or None
+
+    variables, objectives, bad = _normalized(variables, objectives)
+    if bad:
+        return bad
 
     n_obj = len(objectives or [])
     need = _MIN_OBJECTIVES.get(key)

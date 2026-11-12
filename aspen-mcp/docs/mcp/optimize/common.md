@@ -26,11 +26,11 @@ Every algorithm takes the same problem definition; the method files list only th
 |---|---|---|
 | `aspen_path` | all three | One tree path: the input written (variable) or the result read (objective, constraint) |
 | `lower`, `upper` | variable | Bounds; proposed values are clipped into them |
-| `type` | variable | `"int"`: rounded before it is written; default float |
+| `type` | variable | `"int"` (or `"integer"`): rounded before it is written; default float; any other type is refused |
 | `points` | variable | `grid` only: points on this axis |
 | `aspen_paths` | objective, constraint | Several result paths, read as `v0`, `v1`, ... in list order |
 | `expression` | objective, constraint | Formula of `v0`, `v1`, ...; without it their sum |
-| `direction` | objective | `minimize` (default) or `maximize` |
+| `direction` | objective | `minimize` (default) or `maximize`; any other spelling (`max`, `maximise`) is refused before a run |
 | `lower`, `upper` | constraint | Allowed range; either may be left out |
 
 A variable is written as a bare number, in the unit its field shows at that moment.
