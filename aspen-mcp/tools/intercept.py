@@ -294,7 +294,11 @@ def make(mcp, manager, hooks: Hooks | None = None):
         from mcp.types import ToolAnnotations
     except ImportError:                                     # an SDK without annotations
         ToolAnnotations = None
-    with_ann = ToolAnnotations is not None and "annotations" in inspect.signature(mcp.add_tool).parameters
+    add_params = inspect.signature(mcp.add_tool).parameters
+    with_ann = ToolAnnotations is not None and "annotations" in add_params
+    # Every answer is plain text: no outputSchema ({"result": string}, ~140 characters a tool)
+    # and no second copy of the answer as structuredContent.
+    plain = {"structured_output": False} if "structured_output" in add_params else {}
     get_manager = manager if callable(manager) and not hasattr(manager, "get_app") else (lambda: manager)
     hooks = hooks if hooks is not None else Hooks()
 
@@ -312,7 +316,7 @@ def make(mcp, manager, hooks: Hooks | None = None):
                     raise RuntimeError(f"tool {name!r} has its own `reason` parameter")
                 at = next((i for i, p in enumerate(params) if p.kind is p.VAR_KEYWORD), len(params))
                 params.insert(at, inspect.Parameter("reason", inspect.Parameter.KEYWORD_ONLY,
-                                                    default=None, annotation=str | None))
+                                                    default=None, annotation=str))
             is_async = inspect.iscoroutinefunction(fn)
 
             @functools.wraps(fn)
@@ -324,14 +328,30 @@ def make(mcp, manager, hooks: Hooks | None = None):
             if sig.return_annotation is not sig.empty:
                 ann["return"] = sig.return_annotation
             wrapper.__annotations__ = ann                              # FastMCP finds ctx through these
+            desc = inspect.cleandoc(fn.__doc__ or "")                 # the docstring without its indent
             if with_ann:
-                mcp.add_tool(wrapper, annotations=ToolAnnotations(**spec.annotations()))
+                mcp.add_tool(wrapper, description=desc, annotations=ToolAnnotations(**spec.annotations()), **plain)
             else:
-                mcp.add_tool(wrapper)
+                mcp.add_tool(wrapper, description=desc, **plain)
+            _untitled(mcp, name)
             REGISTERED.add(name)
             return fn
         return deco
     return tool
+
+
+def _untitled(mcp, name) -> None:
+    """The tool's input schema without pydantic's generated titles ("Session Name" beside
+    session_name, "set_valueArguments"): they repeat the names. The schema only; FastMCP
+    validates the arguments with its own model."""
+    try:
+        schema = mcp._tool_manager.get_tool(name).parameters
+    except Exception:
+        return
+    schema.pop("title", None)
+    for prop in (schema.get("properties") or {}).values():
+        if isinstance(prop, dict):
+            prop.pop("title", None)
 
 
 def _is_ctx(annotation, Context) -> bool:
