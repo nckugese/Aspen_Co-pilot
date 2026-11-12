@@ -282,7 +282,6 @@ location:
 | | Claude Code | Codex |
 |---|---|---|
 | Before a hook runs | nothing | the user reviews and trusts it once in `/hooks` (again after any change to it) |
-| What reaches the AI from `SessionStart` | `systemMessage` | only `hookSpecificOutput.additionalContext` (or plain stdout) |
 | Subagents in a plugin | bundled (`plugin/agents/`) | not supported ([openai/codex#18988](https://github.com/openai/codex/issues/18988)) |
 
 A Codex plugin cannot bundle a subagent, so on Codex `session-start.ps1` builds

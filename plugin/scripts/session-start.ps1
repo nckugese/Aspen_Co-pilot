@@ -14,8 +14,9 @@
       - setup has not completed for the pinned server version
       - a newer release exists and the user has not already declined it
     -Client names the client that runs the hook: hooks/hooks.json (Claude Code) passes
-    nothing, hooks/codex.json passes 'codex'. The two differ in what reaches the model:
-    Claude Code takes systemMessage, Codex only hookSpecificOutput.additionalContext.
+    nothing, hooks/codex.json passes 'codex'. Both get the message as
+    hookSpecificOutput.additionalContext, the field that reaches the model (Claude Code shows
+    a systemMessage to the user only, and the messages are written for the AI).
     On Codex this hook also installs the aspen-doc subagent (Install-CodexAgent), since a
     Codex plugin cannot bundle one.
 #>
@@ -33,31 +34,23 @@ $UpdateCmd  = if ($IsCodex) { 'codex plugin marketplace upgrade aspen-mcp' } els
 function Send-Result {
     param([string]$Message)
 
-    if ($IsCodex) {
-        # Codex: silence is no output at all; systemMessage never reaches the model there.
-        if ($script:AgentNote) { $Message = (@($Message, $script:AgentNote) | Where-Object { $_ }) -join "`r`n`r`n" }
-        if ([string]::IsNullOrWhiteSpace($Message)) { return }
-        $payload = [ordered]@{
-            hookSpecificOutput = [ordered]@{
-                hookEventName     = 'SessionStart'
-                additionalContext = $Message
-            }
-        }
-        Write-Output ($payload | ConvertTo-Json -Compress -Depth 4)
-        return
+    if ($IsCodex -and $script:AgentNote) {
+        $Message = (@($Message, $script:AgentNote) | Where-Object { $_ }) -join "`r`n`r`n"
     }
-
     if ([string]::IsNullOrWhiteSpace($Message)) {
-        Write-Output '{"continue":true,"suppressOutput":true}'
+        # Silence: Codex wants no output at all, Claude Code an empty result.
+        if (-not $IsCodex) { Write-Output '{"continue":true,"suppressOutput":true}' }
         return
     }
-
+    # additionalContext on both clients: a systemMessage is shown to the user and never
+    # reaches the model in Claude Code (nor in Codex), and these messages are the AI's to act on.
     $payload = [ordered]@{
-        continue       = $true
-        suppressOutput = $true
-        systemMessage  = $Message
+        hookSpecificOutput = [ordered]@{
+            hookEventName     = 'SessionStart'
+            additionalContext = $Message
+        }
     }
-    Write-Output ($payload | ConvertTo-Json -Compress -Depth 3)
+    Write-Output ($payload | ConvertTo-Json -Compress -Depth 4)
 }
 
 function Get-PinnedRef {
