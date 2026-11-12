@@ -307,6 +307,16 @@ def get_flowsheet_topology(session_name: str) -> str:
 
 
 @tool()
+def get_stream_table(session_name: str, streams: list[str] = None, basis: str = "mole") -> str:
+    """Stream results as one table, a column per stream: temperature, pressure, vapor fraction,
+    mole and mass flow, then component fractions (basis "mole", "mass" or "none").
+
+    streams: names to show; omitted = every material stream.
+    """
+    return main_tools.get_stream_table(manager, session_name, streams, basis)
+
+
+@tool()
 def save_simulation(session_name: str, file_path: str = None) -> str:
     """Save the session's model to its own file, or with file_path save it as that file (the session then follows it). A file about to be overwritten is backed up to ~/.aspen-mcp/checkpoints first."""
     return main_tools.save_simulation(manager, session_name, file_path)

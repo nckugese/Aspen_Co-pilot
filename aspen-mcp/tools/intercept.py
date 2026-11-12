@@ -168,6 +168,7 @@ TOOLS: dict[str, Spec] = {
                                    **_W, **_R),
     "run_simulation":         Spec("run", probe="run", refresh="results", undo="none", phase="aspen", **_W),
     "get_flowsheet_topology": Spec("read"),
+    "get_stream_table":       Spec("read", phase="aspen"),
     "save_simulation":        Spec("file", True, probe="file", undo="checkpoint", phase="aspen", risk="save_other",
                                    **_W),
     "check_inputs":           Spec("read", phase="aspen"),

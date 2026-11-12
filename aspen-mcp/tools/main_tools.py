@@ -11,7 +11,7 @@ import os
 import re
 import time
 
-from tools import checkpoints, diagnose, dialogs, inputs_check, knowledge_tools, model_registry, probes
+from tools import checkpoints, diagnose, dialogs, dispid, inputs_check, knowledge_tools, model_registry, nodes, probes
 from tools.checkpoints import SaveError
 
 logger = logging.getLogger(__name__)
@@ -664,6 +664,95 @@ def get_flowsheet_topology(manager, session_name: str) -> str:
     except Exception as exc:
         logger.error("Failed to get topology for '%s': %s", session_name, exc, exc_info=True)
         return f"Failed to get flowsheet topology. Error: {exc}"
+
+
+_STREAM_ROWS = (("Temperature", r"Output\TEMP_OUT\MIXED"), ("Pressure", r"Output\PRES_OUT\MIXED"),
+                ("Vapor fraction", r"Output\VFRAC_OUT\MIXED"), ("Mole flow", r"Output\MOLEFLMX\MIXED"),
+                ("Mass flow", r"Output\MASSFLMX\MIXED"))
+_FRAC = {"mole": ("Mole frac", r"Output\MOLEFRAC\MIXED"), "mass": ("Mass frac", r"Output\MASSFRAC\MIXED")}
+
+
+def _num(v) -> str:
+    return "-" if not isinstance(v, (int, float)) else f"{v:.4g}"
+
+
+def get_stream_table(manager, session_name: str, streams=None, basis: str = "mole") -> str:
+    """The results of material streams as one table, a column each (docs/streams/streams.md's
+    result rows): temperature, pressure, vapor fraction, mole and mass flow, and the component
+    fractions on ``basis`` ("mole" | "mass" | "none"); one unit a row; a component with no value
+    in any stream left out. ``streams`` None: every material stream."""
+    app = manager.get_app(session_name)
+    if app is None:
+        return f"No active session named '{session_name}'."
+    basis = str(basis or "mole").strip().lower()
+    if basis not in ("mole", "mass", "none"):
+        return f"basis must be 'mole', 'mass' or 'none', not {basis!r}."
+
+    def read(path):
+        try:
+            node = nodes.find(session_name, app, path)
+            if node is None:
+                return None, None
+            v = dispid.get(node, "Value")
+            try:
+                u = dispid.get(node, "UnitString") if isinstance(v, (int, float)) else None
+            except Exception:
+                u = None
+            return v, (str(u).strip() or None) if u else None
+        except Exception:
+            nodes.forget(session_name)
+            return None, None
+
+    try:
+        listed = knowledge_tools._children(app.Tree.FindNode(r"\Data\Streams").Elements)
+        material = []
+        for it in listed:
+            try:
+                kind = str(it.AttributeValue(6) or "").upper()
+            except Exception:
+                kind = ""
+            if kind in ("", "MATERIAL"):
+                material.append(str(it.Name))
+        comps = [str(it.Name) for it in knowledge_tools._children(
+            app.Tree.FindNode(r"\Data\Components\Specifications\Input\TYPE").Elements)]
+    except Exception as exc:
+        logger.error("get_stream_table: streams of '%s' not read: %s", session_name, exc, exc_info=True)
+        return f"Failed to read the streams of '{session_name}': {exc}"
+    if streams:
+        want = [str(s).strip().upper() for s in streams]
+        unknown = [s for s in want if s not in material]
+        names = [s for s in want if s in material]
+        if not names:
+            return f"No material stream named {', '.join(unknown)}. Streams: {', '.join(material) or 'none'}."
+    else:
+        names, unknown = material, []
+    if not names:
+        return f"'{session_name}' has no material stream."
+
+    rows = [(label, [read(rf"\Data\Streams\{s}\{rel}") for s in names]) for label, rel in _STREAM_ROWS]
+    zero = []
+    if basis != "none":
+        label, rel = _FRAC[basis]
+        for c in comps:
+            cells = [read(rf"\Data\Streams\{s}\{rel}\{c}") for s in names]
+            if any(isinstance(v, (int, float)) and v != 0 for v, _ in cells):
+                rows.append((f"{label} {c}", cells))
+            else:
+                zero.append(c)
+    if all(not isinstance(v, (int, float)) for _, cells in rows[:len(_STREAM_ROWS)] for v, _ in cells):
+        return (f"No stream results in '{session_name}' yet: run the simulation first "
+                f"({len(names)} material streams: {', '.join(names)}).")
+    out = ["\t".join(["Stream"] + names)]
+    for label, cells in rows:
+        unit = next((u for v, u in cells if u), None)
+        head = f"{label} [{unit}]" if unit and not label.startswith(("Mole frac", "Mass frac", "Vapor")) else label
+        out.append("\t".join([head] + [_num(v) + (f" {u}" if u and unit and u != unit else "") for v, u in cells]))
+    notes = []
+    if zero:
+        notes.append(f"zero or empty in every stream: {', '.join(zero)}")
+    if unknown:
+        notes.append(f"not material streams here: {', '.join(unknown)}")
+    return "\n".join(out) + ("\n(" + "; ".join(notes) + ")" if notes else "")
 
 
 def save_simulation(manager, session_name: str, file_path: str = None) -> str:
