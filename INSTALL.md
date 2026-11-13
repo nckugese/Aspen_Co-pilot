@@ -85,7 +85,7 @@ Expect `Successfully installed plugin: aspen-plus@aspen-mcp (scope: user)`. Conf
 
 ```
   ❯ aspen-plus@aspen-mcp
-    Version: 1.0.0
+    Version: 1.1.0
     Scope: user
     Status: ✔ enabled
 ```
@@ -193,13 +193,13 @@ both of those ship inside the plugin. Do the download by hand once, before point
 client at the server, or its first launch will time out:
 
 ```bash
-uvx --exclude-newer 2026-10-28T10:37:38Z --from "aspen-mcp[all] @ git+https://github.com/nckugese/Aspen_Co-pilot@v1.0.0#subdirectory=aspen-mcp" aspen-mcp --check
+uvx --exclude-newer 2026-11-13T03:21:58Z --from "aspen-mcp[all] @ git+https://github.com/nckugese/Aspen_Co-pilot@v1.1.0#subdirectory=aspen-mcp" aspen-mcp --check
 ```
 
 It succeeds when the report looks like this (trimmed; your paths and counts differ):
 
 ```
-aspen-mcp 1.0.0
+aspen-mcp 1.1.0
 python    3.11.9  (C:\Users\<you>\AppData\Local\uv\cache\...\python.exe)
 docs      C:\Users\<you>\AppData\Local\uv\cache\...\aspen_mcp\docs
 user data C:\Users\<you>\.aspen-mcp
@@ -234,9 +234,9 @@ window is not enough).
       "command": "uvx",
       "args": [
         "--exclude-newer",
-        "2026-10-28T10:37:38Z",
+        "2026-11-13T03:21:58Z",
         "--from",
-        "aspen-mcp[all] @ git+https://github.com/nckugese/Aspen_Co-pilot@v1.0.0#subdirectory=aspen-mcp",
+        "aspen-mcp[all] @ git+https://github.com/nckugese/Aspen_Co-pilot@v1.1.0#subdirectory=aspen-mcp",
         "aspen-mcp"
       ]
     }
@@ -256,7 +256,7 @@ for all projects, or `.gemini/settings.json` for one. Confirm with `/mcp`.
 ```toml
 [mcp_servers.aspen-plus]
 command = "uvx"
-args = ["--exclude-newer", "2026-10-28T10:37:38Z", "--from", "aspen-mcp[all] @ git+https://github.com/nckugese/Aspen_Co-pilot@v1.0.0#subdirectory=aspen-mcp", "aspen-mcp"]
+args = ["--exclude-newer", "2026-11-13T03:21:58Z", "--from", "aspen-mcp[all] @ git+https://github.com/nckugese/Aspen_Co-pilot@v1.1.0#subdirectory=aspen-mcp", "aspen-mcp"]
 ```
 
 ### Porting the workflow knowledge

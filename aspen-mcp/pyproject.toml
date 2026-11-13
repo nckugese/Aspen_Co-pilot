@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "aspen-mcp"
-version = "1.0.0"
+version = "1.1.0"
 description = "Control Aspen Plus via the Model Context Protocol -- flowsheet construction, simulation, optimization, and pinch analysis."
 requires-python = ">=3.11"
 authors = [{ name = "NCKU GESE Lab", email = "nckugese@gmail.com" }]
