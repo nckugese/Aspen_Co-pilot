@@ -32,7 +32,9 @@ if sys.platform == "win32":
 
 
 class PipeLines:
-    """The pipe's lines as str, each with its newline, for ``stdio_server(stdin=...)``."""
+    """The pipe's lines as str, each with its newline, for ``stdio_server(stdin=...)``; bytes
+    that are not UTF-8 are replaced, as the SDK's own reader does, so one bad line is a parse
+    error for that message rather than the end of the server."""
 
     def __init__(self, fd: int):
         self._fd = fd
@@ -48,12 +50,12 @@ class PipeLines:
             i = self._buf.find(b"\n")
             if i >= 0:
                 line, self._buf = self._buf[:i + 1], self._buf[i + 1:]
-                return line.decode("utf-8")
+                return line.decode("utf-8", errors="replace")
             if self._eof:
                 if not self._buf:
                     raise StopAsyncIteration
                 line, self._buf = self._buf, b""
-                return line.decode("utf-8")
+                return line.decode("utf-8", errors="replace")
             chunk = self._ready()
             if chunk is None:
                 await anyio.sleep(POLL_S)
