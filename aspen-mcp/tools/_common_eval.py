@@ -841,6 +841,28 @@ def resume_preview(csv_path: str, variables: list[dict], objectives: list[dict],
 # Best compromise (normalized distance to ideal)
 # ---------------------------------------------------------------------------
 
+def within_bounds(x: list[float], variables: list[dict]) -> list | None:
+    """``x`` inside every variable's bounds, an integer for an ``int`` variable. A value
+    past a bound by no more than the CSV's 6-digit rounding is put on the bound; None when
+    one lies further out (a resumed point, after the bounds narrowed)."""
+    out = []
+    for val, v in zip(x, variables):
+        is_int = v.get("type") == "int"
+        cast = int if is_int else float           # skopt's own bounds (Integer / Real)
+        lo, hi = cast(v["lower"]), cast(v["upper"])
+        tol = 0.5 if is_int else 1e-5 * max(abs(lo), abs(hi), hi - lo)
+        if not lo - tol <= val <= hi + tol:
+            return None
+        val = min(max(val, lo), hi)
+        out.append(int(round(val)) if is_int else val)
+    return out
+
+
+def rows_in_bounds(X: list[list[float]], variables: list[dict]) -> list[int]:
+    """Indices of the points in ``X`` inside the current bounds (``within_bounds``)."""
+    return [i for i, x in enumerate(X) if within_bounds(x, variables) is not None]
+
+
 def best_compromise(fitness_matrix: list[list[float]], weights: tuple[float, ...]) -> int:
     """Return index of the Pareto point closest to the ideal in normalized space.
 

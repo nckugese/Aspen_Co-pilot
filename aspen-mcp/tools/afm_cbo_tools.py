@@ -56,6 +56,7 @@ from tools._common_eval import (
     validate_session,
     decode_x,
     evaluate_x,
+    rows_in_bounds,
     lhs_sample,
     obj_label,
     save_results_generic,
@@ -562,6 +563,10 @@ async def _run_afm_cbo_single(
             X_feas.append(list(x_decoded))
             Y_feas_max.append(w * f_vals[0])
 
+    def _best_y():
+        """Best feasible y (max-internal) inside the current bounds, or None."""
+        return max((Y_feas_max[i] for i in rows_in_bounds(X_feas, variables)), default=None)
+
     start = time.time()
 
     if resume_records:
@@ -619,7 +624,7 @@ async def _run_afm_cbo_single(
                 _checkpoint(output_dir, session_name, variables, objectives,
                             eval_log, stats, _ckpt_dir, constraints)
 
-            best_f_raw = max(Y_feas_max) if Y_feas_max else None
+            best_f_raw = _best_y()
             best_display = w * best_f_raw if best_f_raw is not None else None
             reporter.update_sync(
                 0, stats.total, f"Initial LHS {stats.total}/{total_expected}",
@@ -655,12 +660,17 @@ async def _run_afm_cbo_single(
                         X_all_t, all_tags, bounds, min_count, dtype, device,
                         n_dims=len(variables), prev_gate=_gate_state[0])
 
+                    # Improve on the best inside the bounds (resumed points may lie
+                    # outside them); on all feasible points until one lies inside.
+                    best_in = _best_y()
+                    if best_in is None:
+                        best_in = Y_feas_t.max().item()
                     if reg_gps or feas_gps:
                         # Pack outputs [objective, *regression, *binary]; cons indexes them.
                         combined = ModelListGP(obj_gp, *reg_gps, *feas_gps)
                         cons = _single_obj_cons(reg_bounds, len(feas_gps))
                         acqf = LogConstrainedEI(
-                            model=combined, best_f=Y_feas_t.max().item(),
+                            model=combined, best_f=best_in,
                             objective_index=0, constraints=cons, maximize=True,
                         )
                     else:
@@ -668,7 +678,7 @@ async def _run_afm_cbo_single(
                         # the objective GP -- matches the multi-obj K=0 path and CBO,
                         # instead of wasting the GP on random LHS.
                         combined = None
-                        acqf = LogEI(model=obj_gp, best_f=Y_feas_t.max().item(),
+                        acqf = LogEI(model=obj_gp, best_f=best_in,
                                      maximize=True)
                     candidates, _ = optimize_acqf(
                         acq_function=acqf, bounds=bounds, q=1,
@@ -716,7 +726,7 @@ async def _run_afm_cbo_single(
                 _checkpoint(output_dir, session_name, variables, objectives,
                             eval_log, stats, _ckpt_dir, constraints)
 
-            best_f_raw = max(Y_feas_max) if Y_feas_max else None
+            best_f_raw = _best_y()
             best_display = w * best_f_raw if best_f_raw is not None else None
             reporter.update_sync(
                 it + 1, stats.total, f"AFM-CBO iter {stats.total}/{total_expected}",
@@ -742,8 +752,9 @@ async def _run_afm_cbo_single(
     pareto: list[dict] = []
     best_obj_val: float | None = None
     best_x: list[float] | None = None
-    if Y_feas_max:
-        best_i = max(range(len(Y_feas_max)), key=lambda i: Y_feas_max[i])
+    rows = rows_in_bounds(X_feas, variables)
+    if rows:
+        best_i = max(rows, key=lambda i: Y_feas_max[i])
         best_obj_val = w * Y_feas_max[best_i]
         best_x = X_feas[best_i]
         pareto = [{"x": best_x, "f": [best_obj_val]}]
@@ -884,10 +895,11 @@ async def _run_afm_cbo_multi(
             Y_feas_max.append([w * f for f, w in zip(f_vals, weights)])
 
     def _best_f_display():
-        if not Y_feas_max:
+        rows = [Y_feas_max[i] for i in rows_in_bounds(X_feas, variables)]
+        if not rows:
             return None
-        best = list(Y_feas_max[0])
-        for row in Y_feas_max[1:]:
+        best = list(rows[0])
+        for row in rows[1:]:
             for i, v in enumerate(row):
                 if v > best[i]:
                     best[i] = v
@@ -1003,10 +1015,13 @@ async def _run_afm_cbo_multi(
                     #    clearing every individual >=0.5 filter and being re-probed forever.
                     mech_constraints = _multi_obj_constraints(M, reg_bounds, len(feas_gps))
 
-                    nd_mask = _is_non_dominated(Y_feas_t)
-                    X_baseline_t = X_feas_t[nd_mask]
+                    base = rows_in_bounds(X_feas, variables)   # resumed points may lie outside
+                    if len(base) < 2:
+                        base = list(range(len(X_feas)))
+                    nd_mask = _is_non_dominated(Y_feas_t[base])
+                    X_baseline_t = X_feas_t[base][nd_mask]
                     if X_baseline_t.shape[0] < 2:
-                        X_baseline_t = X_feas_t
+                        X_baseline_t = X_feas_t[base]
 
                     sampler = SobolQMCNormalSampler(sample_shape=torch.Size([128]))
                     acqf = qLogNEHVI(
@@ -1066,10 +1081,11 @@ async def _run_afm_cbo_multi(
         reporter.finalize(aborted)
 
     pareto: list[dict] = []
-    if Y_feas_max:
-        Y_t = torch.tensor(Y_feas_max, dtype=dtype, device=device)
+    rows = rows_in_bounds(X_feas, variables)
+    if rows:
+        Y_t = torch.tensor([Y_feas_max[i] for i in rows], dtype=dtype, device=device)
         nd_mask = is_non_dominated(Y_t).cpu().numpy().tolist()
-        for i, is_nd in enumerate(nd_mask):
+        for i, is_nd in zip(rows, nd_mask):
             if is_nd:
                 pareto.append({
                     "x": X_feas[i],

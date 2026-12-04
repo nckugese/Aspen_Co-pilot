@@ -38,6 +38,7 @@ from tools._common_eval import (
     validate_session,
     decode_x,
     evaluate_x,
+    rows_in_bounds,
     is_feasible_values,
     lhs_sample,
     obj_label,
@@ -410,6 +411,10 @@ async def _run_cbo_single(
             X_feas.append(list(x_decoded))
             Y_feas_max.append(w * f_vals[0])
 
+    def _best_y():
+        """Best feasible y (max-internal) inside the current bounds, or None."""
+        return max((Y_feas_max[i] for i in rows_in_bounds(X_feas, variables)), default=None)
+
     start = time.time()
 
     # ---- Replay resumed records (skip Aspen, populate history only) -----
@@ -471,7 +476,7 @@ async def _run_cbo_single(
                 _checkpoint(output_dir, session_name, variables, objectives,
                             eval_log, stats, _ckpt_dir, constraints)
 
-            best_f_raw = max(Y_feas_max) if Y_feas_max else None
+            best_f_raw = _best_y()
             best_display = w * best_f_raw if best_f_raw is not None else None
             reporter.update_sync(
                 0, stats.total, f"Initial LHS {stats.total}/{total_expected}",
@@ -509,7 +514,11 @@ async def _run_cbo_single(
 
                     combined = ModelListGP(obj_gp, feas_gp)
 
-                    best_feas_y = Y_feas_t.max().item()
+                    # Improve on the best inside the bounds (resumed points may lie
+                    # outside them); on all feasible points until one lies inside.
+                    best_feas_y = _best_y()
+                    if best_feas_y is None:
+                        best_feas_y = Y_feas_t.max().item()
                     acqf = LogConstrainedEI(
                         model=combined,
                         best_f=best_feas_y,
@@ -558,7 +567,7 @@ async def _run_cbo_single(
                 _checkpoint(output_dir, session_name, variables, objectives,
                             eval_log, stats, _ckpt_dir, constraints)
 
-            best_f_raw = max(Y_feas_max) if Y_feas_max else None
+            best_f_raw = _best_y()
             best_display = w * best_f_raw if best_f_raw is not None else None
             reporter.update_sync(
                 it + 1, stats.total, f"cBO iter {stats.total}/{total_expected}",
@@ -585,8 +594,9 @@ async def _run_cbo_single(
     pareto: list[dict] = []
     best_obj_val: float | None = None
     best_x: list[float] | None = None
-    if Y_feas_max:
-        best_i = max(range(len(Y_feas_max)), key=lambda i: Y_feas_max[i])
+    rows = rows_in_bounds(X_feas, variables)
+    if rows:
+        best_i = max(rows, key=lambda i: Y_feas_max[i])
         best_obj_val = w * Y_feas_max[best_i]
         best_x = X_feas[best_i]
         pareto = [{"x": best_x, "f": [best_obj_val]}]
@@ -706,10 +716,11 @@ async def _run_cbo_multi(
             Y_feas_max.append([w * f for f, w in zip(f_vals, weights)])
 
     def _best_f_display():
-        if not Y_feas_max:
+        rows = [Y_feas_max[i] for i in rows_in_bounds(X_feas, variables)]
+        if not rows:
             return None
-        best = list(Y_feas_max[0])
-        for row in Y_feas_max[1:]:
+        best = list(rows[0])
+        for row in rows[1:]:
             for i, v in enumerate(row):
                 if v > best[i]:
                     best[i] = v
@@ -824,10 +835,13 @@ async def _run_cbo_multi(
                     # Shrink X_baseline to the feasible non-dominated set so
                     # qLogNEHVI does not score hypervolume over hundreds of
                     # dominated / failed points each acquisition call.
-                    nd_mask = _is_non_dominated(Y_feas_t)
-                    X_baseline_t = X_feas_t[nd_mask]
+                    base = rows_in_bounds(X_feas, variables)   # resumed points may lie outside
+                    if len(base) < 2:
+                        base = list(range(len(X_feas)))
+                    nd_mask = _is_non_dominated(Y_feas_t[base])
+                    X_baseline_t = X_feas_t[base][nd_mask]
                     if X_baseline_t.shape[0] < 2:
-                        X_baseline_t = X_feas_t  # fall back if Pareto too small
+                        X_baseline_t = X_feas_t[base]  # fall back if Pareto too small
 
                     sampler = SobolQMCNormalSampler(sample_shape=torch.Size([128]))
                     acqf = qLogNEHVI(
@@ -889,10 +903,11 @@ async def _run_cbo_multi(
 
     # ---- Extract Pareto front from feasible points ----------------------
     pareto: list[dict] = []
-    if Y_feas_max:
-        Y_t = torch.tensor(Y_feas_max, dtype=dtype, device=device)
+    rows = rows_in_bounds(X_feas, variables)
+    if rows:
+        Y_t = torch.tensor([Y_feas_max[i] for i in rows], dtype=dtype, device=device)
         nd_mask = is_non_dominated(Y_t).cpu().numpy().tolist()
-        for i, is_nd in enumerate(nd_mask):
+        for i, is_nd in zip(rows, nd_mask):
             if is_nd:
                 pareto.append({
                     "x": X_feas[i],

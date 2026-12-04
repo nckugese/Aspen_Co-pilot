@@ -94,7 +94,7 @@ The answer lists the Pareto front with the best compromise marked `<<<` (2+ obje
 | `finish` | Model afterwards | Extra run |
 |---|---|---|
 | `restore` | The variables' start values and units | 1 |
-| `best` | The best feasible point evaluated: best value (1 objective) or best compromise of the non-dominated points (2+), resumed points included; no objectives or no feasible point: `restore`, and the line says why | 1 |
+| `best` | The best feasible point evaluated: best value (1 objective) or best compromise of the non-dominated points (2+), resumed points inside the variable bounds included; no objectives or no feasible point: `restore`, and the line says why | 1 |
 | `last` | The last evaluated point, with its results | 0 |
 
 It applies after a cancel or an error too, once one evaluation ran; a dry run or a refused call changes nothing. The extra run goes without reinitializing first and, on errors, reinitializes and runs once more. The `Model state:` line names each variable written back, a variable that was empty before the call (not written back), a write that failed, and a reopen during the run (edits not saved before the run are gone).

@@ -34,6 +34,7 @@ from tools._common_eval import (
     load_resume_records,
     obj_label,
     resolve_resume,
+    within_bounds,
 )
 
 if TYPE_CHECKING:
@@ -523,7 +524,7 @@ async def run_optimize(
             try:
                 resumed = [(r["x"], r["f_vals"]) for r in
                            load_resume_records(resolve_resume(resume_from)[0], variables, objectives)
-                           if r["feasible"]]
+                           if r["feasible"] and within_bounds(r["x"], variables) is not None]
             except Exception:
                 logger.debug("optimize finish: resume records unreadable", exc_info=True)
         try:

@@ -38,6 +38,7 @@ from tools._common_eval import (
     load_resume_records,
     resolve_resume,
     resume_preview,
+    within_bounds,
 )
 
 # Eager-import optional deps at module load so the FIRST BO call doesn't stall
@@ -283,22 +284,6 @@ async def _run_bo_core(
 # Single-objective: scikit-optimize
 # ---------------------------------------------------------------------------
 
-def _in_space(x: list[float], variables: list[dict]) -> list | None:
-    """``x`` as skopt's space takes it: inside every variable's bounds, an integer for an
-    ``int`` variable. A value past a bound by no more than the CSV's 6-digit rounding is
-    put on the bound; None when one lies further out."""
-    out = []
-    for val, v in zip(x, variables):
-        is_int = v.get("type") == "int"
-        cast = int if is_int else float           # the space's own bounds (Integer / Real)
-        lo, hi = cast(v["lower"]), cast(v["upper"])
-        tol = 0.5 if is_int else 1e-5 * max(abs(lo), abs(hi), hi - lo)
-        if not lo - tol <= val <= hi + tol:
-            return None
-        val = min(max(val, lo), hi)
-        out.append(int(round(val)) if is_int else val)
-    return out
-
 async def _run_skopt(
     *, manager, session_name, variables, objectives, constraints,
     n_initial, n_iterations, acquisition, seed, max_retries,
@@ -365,11 +350,11 @@ async def _run_skopt(
             eval_log.append((0, list(x), list(f_vals), feas, rec["t_s"],
                              rec["reason"], rec["detail"], rec["con_values"]))
             stats.record(rec["reason"] or ("ok" if feas else "not_converged"))
-            if feas and (best_obj_val is None
-                         or (w > 0 and f_vals[0] > best_obj_val)
-                         or (w < 0 and f_vals[0] < best_obj_val)):
+            x_in = within_bounds(x, variables)
+            if feas and x_in is not None and (best_obj_val is None
+                                              or (w > 0 and f_vals[0] > best_obj_val)
+                                              or (w < 0 and f_vals[0] < best_obj_val)):
                 best_obj_val = f_vals[0]
-            x_in = _in_space(x, variables)
             if x_in is None or not math.isfinite(f_vals[0]):
                 n_left_out += 1
             else:
@@ -488,11 +473,13 @@ async def _run_skopt(
     pareto: list[dict] = []
     best_x: list[float] | None = None
     if eval_log:
-        feasible_entries = [e for e in eval_log if e[3] and is_feasible_values(e[2])]
+        feasible_entries = [e for e in eval_log if e[3] and is_feasible_values(e[2])
+                            and within_bounds(e[1], variables) is not None]
         if feasible_entries:
             key = (lambda e: -e[2][0]) if w > 0 else (lambda e: e[2][0])
             best_entry = min(feasible_entries, key=key)
             best_x = best_entry[1]
+            best_obj_val = best_entry[2][0]
             pareto = [{"x": best_x, "f": best_entry[2]}]
 
     obj_dirs = [obj_dir]
@@ -642,6 +629,11 @@ async def _run_botorch(
         F_train.append(bool(feasible))
         return feasible
 
+    def _ok_in_bounds():
+        """F_train without the resumed rows outside the current bounds: the answer and the
+        progress line pick from inside the bounds."""
+        return [ok and within_bounds(x, variables) is not None for ok, x in zip(F_train, X_train)]
+
     start = time.time()
 
     # ---- Replay resumed records (skip Aspen, populate X_train/Y_train) --
@@ -680,7 +672,7 @@ async def _run_botorch(
             _evaluate(list(x), 0)
             reporter.update_sync(
                 0, stats.total, f"Initial LHS {stats.total}/{total_expected}",
-                _best_f(Y_train, weights, F_train),
+                _best_f(Y_train, weights, _ok_in_bounds()),
             )
             if ctx:
                 try:
@@ -719,12 +711,16 @@ async def _run_botorch(
                 Y_ref = (Y_feas.min(dim=0).values
                          - 0.1 * (Y_feas.max(dim=0).values - Y_feas.min(dim=0).values))
 
-                # X_baseline = feasible non-dominated points only.
+                # X_baseline = feasible non-dominated points only, from inside the
+                # bounds once 2 lie there (resumed points may lie outside them).
                 # Penalty rows dominate nothing useful; including them blows up
                 # qLogNEHVI cost on large n.
-                X_feas = X[feas_mask_t] if feas_mask_t.any() else X
+                in_box = [a and b for a, b in zip(feas_mask_list, _ok_in_bounds())]
+                base_t = (torch.tensor(in_box, dtype=torch.bool, device=device)
+                          if sum(in_box) >= 2 else feas_mask_t)
+                X_feas = X[base_t] if base_t.any() else X
                 if X_feas.shape[0] >= 2:
-                    nd_mask = is_non_dominated(Y_feas)
+                    nd_mask = is_non_dominated(Y[base_t] if base_t.any() else Y)
                     X_baseline_t = X_feas[nd_mask]
                     if X_baseline_t.shape[0] < 2:
                         X_baseline_t = X_feas
@@ -750,7 +746,7 @@ async def _run_botorch(
                 candidates_np = candidates.detach().cpu().numpy()
                 # Release GP / acquisition tensors each iter to curb memory growth.
                 del acqf, model, models, mll, sampler, candidates, X, Y, Y_ref
-                del feas_mask_t, Y_feas, X_feas, X_baseline_t
+                del feas_mask_t, base_t, Y_feas, X_feas, X_baseline_t
             except OptimizationCancelled:
                 raise
             except Exception as exc:
@@ -764,7 +760,7 @@ async def _run_botorch(
                 reporter.update_sync(
                     it + 1, stats.total,
                     f"BO {stats.total}/{total_expected} (q={q})",
-                    _best_f(Y_train, weights, F_train),
+                    _best_f(Y_train, weights, _ok_in_bounds()),
                 )
                 if ctx:
                     try:
@@ -788,7 +784,8 @@ async def _run_botorch(
     if Y_train:
         # Only consider points that aren't massive penalty values
         raw_f = [[w * y for y, w in zip(row, weights)] for row in Y_train]
-        feasible_mask = [ok and is_feasible_values(row) for row, ok in zip(raw_f, F_train)]
+        feasible_mask = [ok and is_feasible_values(row)
+                         for row, ok in zip(raw_f, _ok_in_bounds())]
         if any(feasible_mask):
             Y_feasible = torch.tensor(
                 [row for row, ok in zip(Y_train, feasible_mask) if ok],

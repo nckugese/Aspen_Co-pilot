@@ -39,7 +39,7 @@ With heavy penalties a `bo` GP stops modelling the objective well; `cbo` avoids 
 - With `eval_budget` the resumed rows count: 1000 resumed and a budget of 1500 add 500; a budget already met is refused.
 - Without it: the initial points still missing (`n_initial` − resumed, none once enough rows exist), then `n_iterations` × `q` more.
 - The run writes a new folder with the resumed and the new rows; `time_s` continues from the largest resumed value.
-- `bo` with one objective: a resumed row outside the variable bounds stays in the files but not in the model; the answer counts such rows.
+- A resumed row outside the current variable bounds stays in the files and the GPs. The best point, the front and `finish="best"` come from rows inside the bounds, and so does the value a new point must improve on, once feasible rows lie inside. `bo` with one objective also leaves such rows out of its model, and the answer counts them.
 - `afmcbo`: the constraint GPs take the resumed rows' `con:` values. A CSV from an earlier version has none, and its dry run counts the rows that lack them.
 
 ## Checkpoints and timing
