@@ -164,6 +164,6 @@ Set-AspenState @{ setupCompletedFor = $pinned }
 Write-Host ""
 Write-Ok "Setup complete for $pinned"
 Write-Host ""
-Write-Host "Start the server from the warm cache: /mcp -> aspen-plus -> Reconnect (Codex: open a new session)."
+Write-Host "Restart Claude Code or Codex: the server then starts from the warm cache."
 Write-Host "Then run the aspen-doctor skill if you want the full pass/fail check."
 exit 0

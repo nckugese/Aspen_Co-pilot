@@ -69,8 +69,8 @@ claude plugin install aspen-plus@aspen-mcp
 **Codex:** `codex plugin marketplace add nckugese/Aspen_Co-pilot`을 실행한 뒤, `/plugins`에서
 **Aspen Plus**를 활성화하고 `/hooks`에서 해당 훅을 신뢰하도록 설정합니다.
 
-그런 다음 새 세션을 엽니다. 설치 마무리를 제안합니다(약 200 MB: Python,
-서버, 최적화 라이브러리). 수락한 뒤 `/mcp` → `aspen-plus` → **Reconnect**를 실행합니다(Codex는 새 세션을 엽니다). `/aspen-doctor`로
+그런 다음 Claude Code 또는 Codex를 다시 시작합니다. 설치 마무리를 제안합니다(약 200 MB:
+Python, 서버, 최적화 라이브러리). 수락한 뒤 한 번 더 다시 시작합니다. `/aspen-doctor`로
 결과를 확인할 수 있습니다.
 
 플러그인은 하나의 릴리스에 고정되어 있으므로, 업데이트하기 전에는 아무것도 바뀌지 않습니다

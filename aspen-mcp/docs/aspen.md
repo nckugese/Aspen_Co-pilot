@@ -18,7 +18,7 @@ Start here, pick the one folder the task needs, and read only the section it cal
 - `place_block` takes the type names used in [blocks/index.md](blocks/index.md) (`Mixer`, `Flash2`, `RadFrac`).
 - Writing, list rows, units and refused writes work the same for every block: [blocks/common.md](blocks/common.md). Creating rows and objects with the generic tools: [mcp/elements.md](mcp/elements.md).
 - Run `check_inputs` before `run_simulation`; it names the missing field ([mcp/check-inputs.md](mcp/check-inputs.md)).
-- Restarting the server (an `/mcp` reconnect) forgets every open session: open the file again.
+- Restarting the client restarts the server, which forgets every open session: open the file again.
 
 ## Standard workflow
 

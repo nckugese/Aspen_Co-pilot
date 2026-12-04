@@ -69,8 +69,8 @@ claude plugin install aspen-plus@aspen-mcp
 **Codex:** `codex plugin marketplace add nckugese/Aspen_Co-pilot`, then enable **Aspen Plus** in
 `/plugins` and trust its hooks in `/hooks`.
 
-Then open a new session. It offers to finish setup (about 200 MB: Python, the server and the
-optimizer libraries); say yes, then run `/mcp` → `aspen-plus` → **Reconnect** (Codex: open a new session). `/aspen-doctor`
+Then restart Claude Code or Codex. It offers to finish setup (about 200 MB: Python, the
+server and the optimizer libraries); say yes, then restart it once more. `/aspen-doctor`
 checks the result.
 
 The plugin pins one release, so nothing changes until you update it

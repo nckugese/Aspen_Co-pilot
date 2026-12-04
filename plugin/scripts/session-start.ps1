@@ -30,7 +30,6 @@ $CheckTtlHours = 24
 $IsCodex = $Client -eq 'codex'
 $ClientName = if ($IsCodex) { 'Codex' } else { 'Claude Code' }
 $UpdateCmd  = if ($IsCodex) { 'codex plugin marketplace upgrade aspen-mcp' } else { 'claude plugin update aspen-plus@aspen-mcp' }
-$ReconnectHow = if ($IsCodex) { 'ask them to open a new Codex session.' } else { 'ask them to run /mcp, pick aspen-plus and choose Reconnect.' }
 
 function Send-Result {
     param([string]$Message)
@@ -245,7 +244,7 @@ If they agree, run exactly this and show them the output:
 
   powershell -NoProfile -ExecutionPolicy Bypass -File "$installScript"
 
-When it succeeds, $ReconnectHow
+When it succeeds, ask them to restart $ClientName.
 
 If they decline, say plainly that Aspen tools will not work until it is run, and drop the
 subject for the rest of the session -- do not ask again.
@@ -276,8 +275,8 @@ it only at a natural pause, or if the user brings up Aspen setup or versions the
 When you do raise it, ask whether they want to update. If they agree:
 
   1. Run: $UpdateCmd
-  2. Tell them to open a new $ClientName session.
-     That session detects the new version and offers to finish setup by itself.
+  2. Tell them to restart $ClientName.
+     After the restart it detects the new version and offers to finish setup by itself.
 
 If they decline, run this so they are not asked again for this release:
 

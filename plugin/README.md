@@ -37,10 +37,10 @@ claude plugin install aspen-plus@aspen-mcp
 On Codex, run `codex plugin marketplace add nckugese/Aspen_Co-pilot` instead,
 then enable **Aspen Plus** from `/plugins`.
 
-**3. Open a new session, and say yes when it offers to finish setup.** The new session
-notices the environment is not set up for the pinned version and asks. That step downloads
-~200 MB and takes one to three minutes, with progress on screen; then run `/mcp` → `aspen-plus` → **Reconnect**
-(Codex: open a new session).
+**3. Restart Claude Code or Codex, and say yes when it offers to finish setup.** After the
+restart it notices the environment is not set up for the pinned version and asks. That step
+downloads ~200 MB and takes one to three minutes, with progress on screen; then restart it
+once more.
 
 It is deliberately not done at server startup: MCP clients allow a server roughly 60
 seconds to answer its handshake, which a cold download does not fit, and the resulting

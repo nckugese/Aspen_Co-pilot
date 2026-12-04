@@ -24,8 +24,8 @@ cmd, or Git Bash — and none of them is a slash command. Each step states how t
 worked, so an agent can run the whole thing and check itself.
 
 **Two steps cannot be done from inside a session** — installing uv changes `PATH` only for
-processes started afterwards, and a client only picks up a newly installed plugin in a
-new session. Both are marked **HANDS OFF TO USER** below. An agent that reaches one must stop
+processes started afterwards, and a client only picks up a newly installed plugin after a
+restart. Both are marked **HANDS OFF TO USER** below. An agent that reaches one must stop
 and ask; there is no way to work around either from within the session, and continuing
 past them produces a *Failed to connect* that looks like a broken install.
 
@@ -95,13 +95,13 @@ and enabling **Aspen Plus** from `/plugins`. Codex then asks the user to trust t
 hooks once in `/hooks`; say yes, or step 4 will not offer itself. Codex gets the
 `aspen-doc` subagent from the second session on — see [Hooks on Codex](#hooks-on-codex).
 
-> **HANDS OFF TO USER.** Ask the user to open a new session. A session that was
-> already open when the plugin was installed does not pick up its MCP server, and
+> **HANDS OFF TO USER.** Ask the user to restart Claude Code or Codex. A client that was
+> already running when the plugin was installed does not pick up its MCP server, and
 > `/aspen-doctor` will report the server as not connected even though it is healthy.
 
 ### 4. Say yes when it offers to finish setup
 
-In the new session, the plugin notices that the environment has not
+After the restart, the plugin notices that the environment has not
 been set up for the version it pins, and asks whether to do it now. Say yes. It downloads
 about 200 MB — Python, the server, and the optimizer libraries — and takes one to three
 minutes, with progress on screen.
@@ -119,7 +119,7 @@ which says nothing about a download. Moving the download off the startup path is
 the failure impossible rather than merely unlikely. The same reasoning is why the pinned
 version never changes on its own: see [Updating](#updating).
 
-Once it finishes, run `/mcp` → `aspen-plus` → **Reconnect** so the server starts from the warm cache (Codex: open a new session).
+Once it finishes, restart Claude Code or Codex once more so the server starts from the warm cache.
 
 ### 5. Verify
 
@@ -177,7 +177,7 @@ To take an update:
 claude plugin update aspen-plus@aspen-mcp
 ```
 
-Then open a new session. The new version pins a new tag, so that session offers to
+Then restart Claude Code or Codex. The new version pins a new tag, so after the restart it offers to
 finish setup exactly as it did on first install — the same path, not a special case.
 
 ## Install — other MCP clients
@@ -377,8 +377,8 @@ Codex's config from loading. Remove the line again when you work without the wor
 - Outside a plugin client, run `aspen-mcp --check` (the `uvx` command in
   [Install — other MCP clients](#install--other-mcp-clients)).
 - *Failed to connect* right after installing usually means the client was not restarted after
-  uv was installed (step 2), no new session was opened after the plugin was installed (step 3),
-  or setup (step 4) has not finished. After setup, run `/mcp` → `aspen-plus` → **Reconnect**; if the connection keeps timing
+  uv was installed (step 2) or after the plugin was installed (step 3), or setup (step 4) has
+  not finished. After setup, restart the client; if the connection keeps timing
   out, start the client with `MCP_TIMEOUT=120000` set.
 - The server log is `~/.aspen-mcp/aspen_mcp.log`. For anything else, open an issue at
   <https://github.com/nckugese/Aspen_Co-pilot/issues>.

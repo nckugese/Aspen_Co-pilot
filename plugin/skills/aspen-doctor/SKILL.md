@@ -73,8 +73,8 @@ failure.
 
 Repair path (only once `Failed to connect` is confirmed):
 - Confirm the plugin is installed and enabled: `claude plugin list`.
-- If the session predates the plugin install, a new session fixes it.
-- If setup has completed (check 8 passes), have the user run `/mcp` -> `aspen-plus` -> **Reconnect**.
+- If the client was already running when the plugin was installed, restarting it fixes it.
+- If setup has completed (check 8 passes), have the user restart Claude Code or Codex.
 - If it reads `Failed to connect`, this is almost always check 1's stale-environment case
   rather than a broken install -- the client cannot resolve `uvx` even though uv is
   installed and on the persisted PATH. Restarting the client is not always enough, since
@@ -133,7 +133,7 @@ and has already produced a false failure. What matters is whether a lookup works
 exercises the real path end to end.
 
 A refusal or an empty answer is the failure signal. It usually means the plugin's agent is
-not loaded (see check 2 -- the same new session fixes both) or the installed package shipped
+not loaded (see check 2 -- the same restart fixes both) or the installed package shipped
 without its docs, which a re-run of the install command in check 6 repairs.
 
 ### 6. Optional optimizer extras
@@ -160,7 +160,7 @@ test the live server.
 
 Repair: a tier reported absent almost always means setup never completed and the client
 started the server from a partial cache. Ask the user, then run `scripts/install.ps1` as in
-check 2, and have them run `/mcp` -> `aspen-plus` -> **Reconnect**. If a tier is deliberately not wanted, check that
+check 2, and have them restart Claude Code or Codex. If a tier is deliberately not wanted, check that
 `.mcp.json`'s `--from` argument still requests it.
 
 ### 7. Pinch analysis backend
