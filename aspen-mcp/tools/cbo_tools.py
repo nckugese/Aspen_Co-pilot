@@ -17,7 +17,6 @@ Key differences vs. ``bo_tools.py``:
 from __future__ import annotations
 
 import asyncio
-import csv
 import gc
 import logging
 import os
@@ -27,6 +26,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING
 
 from tools._common_eval import (
+    csv_columns,
     ACQF_MAXITER,
     EvalStats,
     OptimizationAborted,
@@ -44,7 +44,7 @@ from tools._common_eval import (
     save_results_generic,
     short_name,
     unique_names,
-    unpack_eval_entry,
+    write_evaluations_csv,
     load_resume_records,
     resolve_resume,
     resume_preview,
@@ -98,11 +98,9 @@ CHECKPOINT_INTERVAL = 50
 
 
 def _checkpoint(output_dir: str | None, session_name: str, variables, objectives,
-                eval_log: list[tuple], stats: "EvalStats", _run_dir_holder: list):
+                eval_log: list[tuple], stats: "EvalStats", _run_dir_holder: list, constraints=None):
     if not output_dir:
         return
-    var_names = unique_names([v["aspen_path"] for v in variables])
-    obj_names = [obj_label(o) for o in objectives]
     if not _run_dir_holder:
         run_dir = os.path.join(
             output_dir,
@@ -112,16 +110,7 @@ def _checkpoint(output_dir: str | None, session_name: str, variables, objectives
         _run_dir_holder.append(run_dir)
     run_dir = _run_dir_holder[0]
     path = os.path.join(run_dir, "evaluations.csv")
-    with open(path, "w", encoding="utf-8", newline="") as f:
-        writer = csv.writer(f)
-        writer.writerow(["eval", "iter", "time_s"] + var_names + obj_names
-                        + ["feasible", "reason", "error_detail"])
-        for eval_idx, entry in enumerate(eval_log, start=1):
-            it, decoded, obj_vals, feasible, t_s, reason, detail = unpack_eval_entry(entry)
-            writer.writerow([eval_idx, it, f"{t_s:.4f}"]
-                            + [f"{v:.6g}" for v in decoded]
-                            + [f"{v:.6g}" for v in obj_vals]
-                            + [int(feasible), reason, detail])
+    write_evaluations_csv(path, variables, objectives, constraints, eval_log)
     logger.info("Checkpoint saved: %d evaluations -> %s", len(eval_log), path)
 
 
@@ -239,7 +228,7 @@ async def run_cbo(
     resume_records: list[dict] | None = None
     if resume_from:
         try:
-            resume_records = load_resume_records(resume_csv, variables, objectives)
+            resume_records = load_resume_records(resume_csv, variables, objectives, constraints)
             logger.info("cBO: loaded %d resume records from %s",
                         len(resume_records), resume_csv)
         except (FileNotFoundError, ValueError) as e:
@@ -281,7 +270,7 @@ async def _run_cbo_core(
     M = len(objectives)
     weights = tuple(1.0 if o.get("direction", "minimize").lower() == "maximize" else -1.0
                     for o in objectives)
-    obj_labels = [obj_label(o) for o in objectives]
+    obj_labels = csv_columns(variables, objectives)[1]      # the names evaluations.csv uses
 
     total_evals = n_initial + n_iterations * (q if M >= 2 else 1)
     owns_reporter = reporter is None
@@ -428,7 +417,7 @@ async def _run_cbo_single(
         for rec in resume_records:
             x = rec["x"]; f_vals = rec["f_vals"]; feas = rec["feasible"]
             eval_log.append((0, list(x), list(f_vals), feas, rec["t_s"],
-                             rec["reason"], rec["detail"]))
+                             rec["reason"], rec["detail"], rec["con_values"]))
             _record(x, f_vals, feas)
             stats.record(rec["reason"] or ("ok" if feas else "not_converged"))
         n_initial_remaining = max(0, n_initial - len(resume_records))
@@ -475,12 +464,12 @@ async def _run_cbo_single(
                 break
             decoded = decode_x(list(x), variables)
             eval_log.append((0, decoded, list(f_vals), feasible, time.time() - start + time_offset,
-                             _info.get("reason", ""), _info.get("detail", "")))
+                             _info.get("reason", ""), _info.get("detail", ""), _info.get("con_values")))
             _record(decoded, f_vals, feasible)
 
             if stats.total % CHECKPOINT_INTERVAL == 0:
                 _checkpoint(output_dir, session_name, variables, objectives,
-                            eval_log, stats, _ckpt_dir)
+                            eval_log, stats, _ckpt_dir, constraints)
 
             best_f_raw = max(Y_feas_max) if Y_feas_max else None
             best_display = w * best_f_raw if best_f_raw is not None else None
@@ -562,12 +551,12 @@ async def _run_cbo_single(
 
             decoded = decode_x(list(x_next), variables)
             eval_log.append((it + 1, decoded, list(f_vals), feasible, time.time() - start + time_offset,
-                             _info.get("reason", ""), _info.get("detail", "")))
+                             _info.get("reason", ""), _info.get("detail", ""), _info.get("con_values")))
             _record(decoded, f_vals, feasible)
 
             if stats.total % CHECKPOINT_INTERVAL == 0:
                 _checkpoint(output_dir, session_name, variables, objectives,
-                            eval_log, stats, _ckpt_dir)
+                            eval_log, stats, _ckpt_dir, constraints)
 
             best_f_raw = max(Y_feas_max) if Y_feas_max else None
             best_display = w * best_f_raw if best_f_raw is not None else None
@@ -746,12 +735,12 @@ async def _run_cbo_multi(
             return
         decoded = decode_x(x, variables)
         eval_log.append((it_num, decoded, list(f_vals), feasible, time.time() - start + time_offset,
-                         _info.get("reason", ""), _info.get("detail", "")))
+                         _info.get("reason", ""), _info.get("detail", ""), _info.get("con_values")))
         _record(decoded, f_vals, feasible)
 
         if stats.total % CHECKPOINT_INTERVAL == 0:
             _checkpoint(output_dir, session_name, variables, objectives,
-                        eval_log, stats, _ckpt_dir)
+                        eval_log, stats, _ckpt_dir, constraints)
 
     start = time.time()
 
@@ -760,7 +749,7 @@ async def _run_cbo_multi(
         for rec in resume_records:
             x = rec["x"]; f_vals = rec["f_vals"]; feas = rec["feasible"]
             eval_log.append((0, list(x), list(f_vals), feas, rec["t_s"],
-                             rec["reason"], rec["detail"]))
+                             rec["reason"], rec["detail"], rec["con_values"]))
             _record(x, f_vals, feas)
             stats.record(rec["reason"] or ("ok" if feas else "not_converged"))
         n_initial_remaining = max(0, n_initial - len(resume_records))

@@ -101,7 +101,11 @@ def short_name(path: str) -> str:
     return parts[-1] if parts else path
 
 
-def unique_names(paths: list[str]) -> list[str]:
+def _block_names(paths: list[str]) -> list[str]:
+    """Last segment, prefixed with the block or stream when two paths share it. Two paths
+    of one block or stream can still share the result (``FEED_MIXED``)."""
+    if not paths:
+        return []
     short = [short_name(p) for p in paths]
     counts = Counter(short)
     if max(counts.values()) <= 1:
@@ -116,6 +120,12 @@ def unique_names(paths: list[str]) -> list[str]:
     return result
 
 
+def unique_names(paths: list[str]) -> list[str]:
+    """Distinct short names of variable paths: ``_block_names``, and the whole path
+    (``_long_label``) for one that still repeats."""
+    return _distinct(_block_names(paths), [_long_label({"aspen_path": p}) for p in paths], set())
+
+
 def obj_label(obj: dict) -> str:
     if "aspen_paths" in obj:
         expr = obj.get("expression")
@@ -123,6 +133,55 @@ def obj_label(obj: dict) -> str:
             return expr
         return "+".join(short_name(p) for p in obj["aspen_paths"])
     return short_name(obj["aspen_path"])
+
+
+_FIXED_COLUMNS = ("eval", "iter", "time_s", "feasible", "reason", "error_detail")
+
+
+def _long_label(item: dict) -> str:
+    """An item named by its whole path: ``\\Data\\Streams\\FEED\\Input\\TEMP\\MIXED`` ->
+    ``FEED_TEMP_MIXED`` (the block or stream, then what follows Input or Output)."""
+    spelled = []
+    for p in item["aspen_paths"] if "aspen_paths" in item else [item["aspen_path"]]:
+        parts = str(p).replace("\\\\", "\\").strip("\\").split("\\")
+        if len(parts) > 4 and parts[3] in ("Input", "Output"):
+            parts = [parts[2]] + parts[4:]
+        spelled.append("_".join(parts))
+    paths = ",".join(spelled)
+    expr = item.get("expression") if "aspen_paths" in item else None
+    return f"{expr} [{paths}]" if expr else paths
+
+
+def _distinct(names: list[str], long_names: list[str], taken: set[str]) -> list[str]:
+    """``names``, each one that repeats (among them or in ``taken``) replaced by its entry
+    in ``long_names``, then numbered while it still repeats."""
+    counts = Counter(names)
+    out, seen = [], set(taken)
+    for n, long in zip(names, long_names):
+        base = long if counts[n] > 1 or n in taken else n
+        name, k = base, 2
+        while name in seen:
+            name, k = f"{base} #{k}", k + 1
+        seen.add(name)
+        out.append(name)
+    return out
+
+
+def csv_columns(variables: list[dict], objectives: list[dict],
+                constraints: list[dict] | None = None) -> tuple[list[str], list[str], list[str]]:
+    """Column names of ``evaluations.csv`` for (variables, objectives, constraints), all
+    distinct. Each is its short name (``unique_names`` / ``obj_label``) unless that repeats,
+    then its whole path (``_long_label``). Constraint columns are ``con:<label>`` and never
+    rename a variable or an objective column."""
+    variables, objectives, constraints = variables or [], objectives or [], constraints or []
+    short = (unique_names([v["aspen_path"] for v in variables])
+             + [obj_label(o) for o in objectives])
+    names = _distinct(short, [_long_label(i) for i in [*variables, *objectives]],
+                      set(_FIXED_COLUMNS))
+    con_names = _distinct([f"con:{obj_label(c)}" for c in constraints],
+                          [f"con:{_long_label(c)}" for c in constraints],
+                          set(_FIXED_COLUMNS) | set(names))
+    return names[:len(variables)], names[len(variables):], con_names
 
 
 # ---------------------------------------------------------------------------
@@ -616,51 +675,110 @@ def unpack_eval_entry(entry: tuple):
     return it, decoded, obj_vals, feasible, t_s, reason, detail
 
 
+def eval_con_values(entry: tuple) -> dict | None:
+    """An eval_log entry's constraint values, ``{constraint index: value}``: its 8th field,
+    ``evaluate_x``'s ``info["con_values"]``. None when the entry has none."""
+    return entry[7] if len(entry) > 7 else None
+
+
+def _cell(v) -> str:
+    try:
+        return "" if v is None else f"{float(v):.6g}"
+    except (TypeError, ValueError):
+        return ""
+
+
+def write_evaluations_csv(path: str, variables: list[dict], objectives: list[dict],
+                          constraints: list[dict] | None, eval_log: list[tuple]) -> None:
+    """``evaluations.csv``: eval, iter, time_s, the variables, the objectives, feasible,
+    reason, error_detail, then each constraint's value (empty where it was not read)."""
+    var_cols, obj_cols, con_cols = csv_columns(variables, objectives, constraints)
+    with open(path, "w", encoding="utf-8", newline="") as f:
+        writer = csv.writer(f)
+        writer.writerow(["eval", "iter", "time_s"] + var_cols + obj_cols
+                        + ["feasible", "reason", "error_detail"] + con_cols)
+        for eval_idx, entry in enumerate(eval_log, start=1):
+            it, decoded, obj_vals, feasible, t_s, reason, detail = unpack_eval_entry(entry)
+            cons = eval_con_values(entry) or {}
+            writer.writerow([eval_idx, it, f"{t_s:.4f}"]
+                            + [f"{v:.6g}" for v in decoded]
+                            + [f"{v:.6g}" for v in obj_vals]
+                            + [int(feasible), reason, detail]
+                            + [_cell(cons.get(k)) for k in range(len(con_cols))])
+
+
 # ---------------------------------------------------------------------------
 # Resume from prior CSV
 # ---------------------------------------------------------------------------
 
-def load_resume_records(csv_path: str, variables: list[dict],
-                        objectives: list[dict]) -> list[dict]:
+def load_resume_records(csv_path: str, variables: list[dict], objectives: list[dict],
+                        constraints: list[dict] | None = None) -> list[dict]:
     """Read a checkpoint / final-results CSV and return prior eval records.
 
     Each returned dict has: ``x`` (decoded list), ``f_vals``, ``feasible``,
-    ``reason``, ``detail``, ``t_s``.
+    ``reason``, ``detail``, ``t_s`` and ``con_values`` (``{constraint index: value}``
+    from the ``con:`` columns of ``constraints``, None when the row has none).
 
-    CSV must contain columns matching the *short names* of variables and
-    objectives (as produced by ``unique_names``), plus a ``feasible`` 0/1
-    column. ``reason`` and ``error_detail`` columns are optional.
+    The CSV needs a column for each variable and objective (``csv_columns``) and a
+    ``feasible`` 0/1 column. A file written before the names were made distinct holds a
+    repeated name once per column; it is read by position.
     """
-    var_names = unique_names([v["aspen_path"] for v in variables])
-    # Objective column names must mirror the CSV writer, which labels columns
-    # with obj_label() (the expression string for multi-path objectives). Using
-    # unique_names(first_path) here mismatched expression-based objectives and
-    # broke resume with "missing columns" (e.g. looked for QCALC instead of
-    # "v0+v1+v2+v3+v4").
-    obj_names = [obj_label(o) for o in objectives]
+    var_cols, obj_cols, con_cols = csv_columns(variables, objectives, constraints)
     records: list[dict] = []
     with open(csv_path, newline="", encoding="utf-8") as f:
-        reader = csv.DictReader(f)
-        headers = reader.fieldnames or []
-        missing = [c for c in var_names + obj_names + ["feasible"]
-                   if c not in headers]
+        reader = csv.reader(f)
+        headers = next(reader, [])
+        where: dict[str, list[int]] = {}
+        for i, h in enumerate(headers):
+            where.setdefault(h, []).append(i)
+
+        def col(name):
+            idx = where.get(name)
+            return idx[0] if idx and len(idx) == 1 else None
+
+        nv, no = len(var_cols), len(obj_cols)
+        xi, fi = [col(n) for n in var_cols], [col(n) for n in obj_cols]
+        if None in xi + fi:
+            legacy = (_block_names([v["aspen_path"] for v in variables])
+                      + [obj_label(o) for o in objectives])
+            if headers[3:3 + nv + no] == legacy and headers[:3] == ["eval", "iter", "time_s"]:
+                xi, fi = list(range(3, 3 + nv)), list(range(3 + nv, 3 + nv + no))
+        missing = [n for n, i in zip(var_cols + obj_cols, xi + fi) if i is None]
+        feas_i = col("feasible")
+        if feas_i is None:
+            missing.append("feasible")
         if missing:
-            raise ValueError(
-                f"resume CSV missing columns: {missing}. got: {headers}"
-            )
+            raise ValueError(f"resume CSV missing columns: {missing}. got: {headers}")
+        reason_i, detail_i, time_i = col("reason"), col("error_detail"), col("time_s")
+        con_i = [col(n) for n in con_cols]
+
+        def cell(row, i):
+            return row[i] if i is not None and i < len(row) else None
+
         for row in reader:
+            if not row:
+                continue
             try:
-                x = [float(row[n]) for n in var_names]
-                f_vals = [float(row[n]) for n in obj_names]
-                feas = bool(int(float(row["feasible"])))
-            except (ValueError, KeyError) as e:
+                x = [float(row[i]) for i in xi]
+                f_vals = [float(row[i]) for i in fi]
+                feas = bool(int(float(row[feas_i])))
+                t_s = float(cell(row, time_i) or 0.0)
+            except (ValueError, IndexError) as e:
                 logger.warning("Skipping malformed row in resume CSV: %s", e)
                 continue
+            con_values = {}
+            for k, i in enumerate(con_i):
+                try:
+                    con_values[k] = float(cell(row, i))
+                except (TypeError, ValueError):
+                    pass
+            reason = cell(row, reason_i)
             records.append({
                 "x": x, "f_vals": f_vals, "feasible": feas,
-                "reason": row.get("reason", "ok" if feas else ""),
-                "detail": row.get("error_detail", ""),
-                "t_s": float(row.get("time_s", 0.0) or 0.0),
+                "reason": reason if reason is not None else ("ok" if feas else ""),
+                "detail": cell(row, detail_i) or "",
+                "t_s": t_s,
+                "con_values": con_values or None,
             })
     return records
 
@@ -690,19 +808,28 @@ def resolve_resume(resume_from: str) -> tuple[str, dict | None]:
 
 
 def resume_preview(csv_path: str, variables: list[dict], objectives: list[dict],
-                   n_initial: int, n_iterations: int, mult: int) -> str:
+                   n_initial: int, n_iterations: int, mult: int,
+                   constraints: list[dict] | None = None) -> str:
     """Dry-run note for a resume: prior-evaluation count, column match, and the
     projected total evaluations after this run. ``mult`` is the batch size
-    ``q`` for multi-objective (else 1)."""
+    ``q`` for multi-objective (else 1). With ``constraints`` (afmcbo, whose constraint
+    GPs use the values) it also counts the rows that reached the constraint check
+    without values."""
     lines = ["\n--- Resume ---", f"  resume CSV: {csv_path}"]
     try:
-        records = load_resume_records(csv_path, variables, objectives)
+        records = load_resume_records(csv_path, variables, objectives, constraints)
         n_resumed = len(records)
         n_init_rem = max(0, n_initial - n_resumed)
         added = n_init_rem + n_iterations * mult
         lines.append(f"  loaded {n_resumed} prior evaluations (columns match OK)")
         lines.append(f"  this run adds {added} (init {n_init_rem} + iters "
                      f"{n_iterations}×{mult}) -> projected total {n_resumed + added}")
+        bare = sum(1 for r in records
+                   if r["reason"] in ("ok", "constraint") and not r["con_values"])
+        if constraints and bare:
+            lines.append(f"  {bare} rows have no constraint values (a file from an earlier "
+                         f"version): the constraint GPs learn those regions from new "
+                         f"evaluations only")
     except FileNotFoundError:
         lines.append("  WARNING: resume CSV not found — the run would start fresh.")
     except ValueError as e:
@@ -1085,8 +1212,7 @@ def save_results_generic(
                            f"{datetime.now():%Y%m%d_%H%M%S}")
     os.makedirs(run_dir, exist_ok=True)
 
-    var_names = unique_names([v["aspen_path"] for v in variables])
-    obj_names = [obj_label(o) for o in objectives]
+    var_names, obj_names, _ = csv_columns(variables, objectives)
     obj_dirs = [o.get("direction", "minimize") for o in objectives]
     fitness_matrix = [p["f"] for p in pareto]
     comp_idx = best_compromise(fitness_matrix, weights) if pareto else -1
@@ -1177,16 +1303,8 @@ def save_results_generic(
     with open(os.path.join(run_dir, "report.md"), "w", encoding="utf-8") as f:
         f.write("\n".join(md) + "\n")
 
-    with open(os.path.join(run_dir, "evaluations.csv"), "w", encoding="utf-8", newline="") as f:
-        writer = csv.writer(f)
-        writer.writerow(["eval", "iter", "time_s"] + var_names + obj_names
-                        + ["feasible", "reason", "error_detail"])
-        for eval_idx, entry in enumerate(eval_log, start=1):
-            it, decoded, obj_vals, feasible, t_s, reason, detail = unpack_eval_entry(entry)
-            writer.writerow([eval_idx, it, f"{t_s:.4f}"]
-                            + [f"{v:.6g}" for v in decoded]
-                            + [f"{v:.6g}" for v in obj_vals]
-                            + [int(feasible), reason, detail])
+    write_evaluations_csv(os.path.join(run_dir, "evaluations.csv"),
+                          variables, objectives, constraints, eval_log)
 
     # Pareto as standalone CSV for easy import
     with open(os.path.join(run_dir, "pareto.csv"), "w", encoding="utf-8", newline="") as f:

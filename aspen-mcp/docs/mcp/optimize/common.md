@@ -38,7 +38,7 @@ A variable is written as a bare number, in the unit its field shows at that mome
 
 An expression may use `sqrt`, `log`, `log10`, `exp`, `sin`, `cos`, `tan`, `pow`, `floor`, `ceil`, `fabs`, `abs`, `max`, `min`, `pi`, `e` and nothing else.
 
-Column names in the files: a variable is the last segment of its path, prefixed with the third segment (the block or stream) when two variables share it (`B1_TEMP`, `B2_TEMP`); an objective is that last segment, its `expression` text, or `LEAF+LEAF` for `aspen_paths` without one.
+Column names in the files: a variable is the last segment of its path, prefixed with the third segment (the block or stream) when two variables share it (`B1_TEMP`, `B2_TEMP`); an objective is that last segment, its `expression` text, or `LEAF+LEAF` for `aspen_paths` without one; a constraint is `con:` and the same. A name that would still repeat, among the variables and objectives or among the constraints, spells out its path instead: the block or stream, then the segments after `Input` or `Output` (`FEED_TEMP_MIXED`, `FEED_PRES_MIXED`), in brackets after an `expression`; one that repeats even so is numbered (`#2`).
 
 ## Budget split
 
@@ -83,7 +83,7 @@ One folder per run, `opt_<engine>_<session>_<YYYYmmdd_HHMMSS>`, engine `nsga-ii`
 | File | Content |
 |---|---|
 | `report.md` | Settings, variables, objectives, constraints, front or best point, best-so-far progression, failure statistics |
-| `evaluations.csv` | One row per evaluation: `eval, iter, time_s, <variables>, <objectives>, feasible, reason, error_detail` |
+| `evaluations.csv` | One row per evaluation: `eval, iter, time_s, <variables>, <objectives>, feasible, reason, error_detail, <constraints>`; a constraint's cell is its value, empty where the run did not read it |
 | `pareto.csv` | The non-dominated points (one point for one objective), with `is_best_compromise` |
 | `config.json` | Algorithm, session, variables, objectives, constraints, settings; what `resume_from` reloads |
 

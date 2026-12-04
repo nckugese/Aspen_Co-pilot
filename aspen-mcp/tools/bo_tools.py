@@ -11,11 +11,13 @@ from __future__ import annotations
 import asyncio
 import gc
 import logging
+import math
 import random
 import time
 from typing import TYPE_CHECKING
 
 from tools._common_eval import (
+    csv_columns,
     ACQF_MAXITER,
     EvalStats,
     OptimizationAborted,
@@ -196,7 +198,7 @@ async def run_bo(
     resume_records: list[dict] | None = None
     if resume_from:
         try:
-            resume_records = load_resume_records(resume_csv, variables, objectives)
+            resume_records = load_resume_records(resume_csv, variables, objectives, constraints)
             logger.info("BO: loaded %d resume records from %s",
                         len(resume_records), resume_csv)
         except (FileNotFoundError, ValueError) as e:
@@ -239,7 +241,7 @@ async def _run_bo_core(
     M = len(objectives)
     weights = tuple(1.0 if o.get("direction", "minimize").lower() == "maximize" else -1.0
                     for o in objectives)
-    obj_labels = [obj_label(o) for o in objectives]
+    obj_labels = csv_columns(variables, objectives)[1]      # the names evaluations.csv uses
 
     total_evals = n_initial + n_iterations * (q if M >= 2 else 1)
     owns_reporter = reporter is None
@@ -280,6 +282,22 @@ async def _run_bo_core(
 # ---------------------------------------------------------------------------
 # Single-objective: scikit-optimize
 # ---------------------------------------------------------------------------
+
+def _in_space(x: list[float], variables: list[dict]) -> list | None:
+    """``x`` as skopt's space takes it: inside every variable's bounds, an integer for an
+    ``int`` variable. A value past a bound by no more than the CSV's 6-digit rounding is
+    put on the bound; None when one lies further out."""
+    out = []
+    for val, v in zip(x, variables):
+        is_int = v.get("type") == "int"
+        cast = int if is_int else float           # the space's own bounds (Integer / Real)
+        lo, hi = cast(v["lower"]), cast(v["upper"])
+        tol = 0.5 if is_int else 1e-5 * max(abs(lo), abs(hi), hi - lo)
+        if not lo - tol <= val <= hi + tol:
+            return None
+        val = min(max(val, lo), hi)
+        out.append(int(round(val)) if is_int else val)
+    return out
 
 async def _run_skopt(
     *, manager, session_name, variables, objectives, constraints,
@@ -337,22 +355,37 @@ async def _run_skopt(
     n_resumed = 0
 
     # ---- Replay resumed records (skip Aspen, feed skopt directly) -------
+    # All in one tell: skopt refits its GP on every tell. A row outside the bounds (they
+    # may have narrowed since) stays in the log but not in the model, which refuses it.
+    n_left_out = 0
     if resume_records:
-        try:
-            for rec in resume_records:
-                x = rec["x"]; f_vals = rec["f_vals"]; feas = rec["feasible"]
-                eval_log.append((0, list(x), list(f_vals), feas, rec["t_s"],
-                                 rec["reason"], rec["detail"]))
-                opt.tell(x, -w * f_vals[0])
-                stats.record(rec["reason"] or ("ok" if feas else "not_converged"))
-                if feas and (best_obj_val is None
-                             or (w > 0 and f_vals[0] > best_obj_val)
-                             or (w < 0 and f_vals[0] < best_obj_val)):
-                    best_obj_val = f_vals[0]
-            n_resumed = len(resume_records)
-            logger.info("BO skopt: replayed %d resume records", n_resumed)
-        except Exception as exc:
-            logger.warning("Resume replay failed: %s", exc)
+        xs, ys = [], []
+        for rec in resume_records:
+            x = rec["x"]; f_vals = rec["f_vals"]; feas = rec["feasible"]
+            eval_log.append((0, list(x), list(f_vals), feas, rec["t_s"],
+                             rec["reason"], rec["detail"], rec["con_values"]))
+            stats.record(rec["reason"] or ("ok" if feas else "not_converged"))
+            if feas and (best_obj_val is None
+                         or (w > 0 and f_vals[0] > best_obj_val)
+                         or (w < 0 and f_vals[0] < best_obj_val)):
+                best_obj_val = f_vals[0]
+            x_in = _in_space(x, variables)
+            if x_in is None or not math.isfinite(f_vals[0]):
+                n_left_out += 1
+            else:
+                xs.append(x_in)
+                ys.append(-w * f_vals[0])
+        if xs:
+            try:
+                opt.tell(xs, ys)
+            except Exception as exc:
+                logger.warning("BO skopt: resume replay failed", exc_info=True)
+                if owns_reporter:
+                    reporter.abort("resume failed")
+                return error_result(
+                    f"The {len(xs)} resumed evaluations could not be given to the model: {exc}")
+        n_resumed = len(resume_records)
+        logger.info("BO skopt: replayed %d resume records (%d left out)", n_resumed, n_left_out)
     # Resumed records count toward n_initial only (skopt's tell() does the same);
     # n_iterations are always new, matching _run_botorch and the dispatcher's split.
     total = max(0, n_initial - n_resumed) + n_iterations   # loop count
@@ -384,7 +417,7 @@ async def _run_skopt(
                     break
                 decoded = decode_x(list(s), variables)
                 eval_log.append((0, decoded, list(f_vals), feasible, time.time() - start + time_offset,
-                                 _info.get("reason", ""), _info.get("detail", "")))
+                                 _info.get("reason", ""), _info.get("detail", ""), _info.get("con_values")))
                 opt.tell(decoded, -w * f_vals[0])
                 if feasible and (best_obj_val is None
                                  or (w > 0 and f_vals[0] > best_obj_val)
@@ -421,7 +454,7 @@ async def _run_skopt(
 
             decoded = decode_x(list(x), variables)
             eval_log.append((it + 1, decoded, list(f_vals), feasible, time.time() - start + time_offset,
-                             _info.get("reason", ""), _info.get("detail", "")))
+                             _info.get("reason", ""), _info.get("detail", ""), _info.get("con_values")))
             opt.tell(decoded, -w * f_vals[0])
 
             if feasible and (best_obj_val is None
@@ -466,6 +499,9 @@ async def _run_skopt(
     header = "ABORTED" if aborted else "BO (skopt) complete"
     lines = [f"{header}: {stats.total} evaluations (n_initial={n_initial}, "
              f"n_iterations={n_iterations}), wall-time {wall_time:.1f}s"]
+    if n_left_out:
+        lines.append(f"{n_left_out} of the {n_resumed} resumed evaluations were left out of "
+                     f"the model: outside the variable bounds, or no finite objective value.")
     if best_x is not None:
         xs = ", ".join(f"{n}={v:.4g}" for n, v in zip(var_names, best_x))
         lines.append(f"\nBest: {xs} -> {obj_labels[0]}={best_obj_val:.6g} ({obj_dir})")
@@ -598,7 +634,7 @@ async def _run_botorch(
             return False
         decoded = decode_x(x, variables)
         eval_log.append((it_num, decoded, list(f_vals), feasible, time.time() - start + time_offset,
-                         _info.get("reason", ""), _info.get("detail", "")))
+                         _info.get("reason", ""), _info.get("detail", ""), _info.get("con_values")))
         # qLogNEHVI maximizes — flip objectives so everything is "higher is better"
         y_max = [w * f for f, w in zip(f_vals, weights)]
         X_train.append(decoded)
@@ -613,7 +649,7 @@ async def _run_botorch(
         for rec in resume_records:
             x = rec["x"]; f_vals = rec["f_vals"]; feas = rec["feasible"]
             eval_log.append((0, list(x), list(f_vals), feas, rec["t_s"],
-                             rec["reason"], rec["detail"]))
+                             rec["reason"], rec["detail"], rec["con_values"]))
             X_train.append(list(x))
             Y_train.append([w * f for f, w in zip(f_vals, weights)])
             F_train.append(bool(feas))

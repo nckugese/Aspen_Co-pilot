@@ -13,6 +13,7 @@ import time
 from typing import TYPE_CHECKING
 
 from tools._common_eval import (
+    csv_columns,
     EvalStats,
     INFEASIBLE_VIOLATION,
     OptimizationAborted,
@@ -328,7 +329,7 @@ def _run_mopso_loop(
         decoded = decode_x(pos.tolist(), variables)
         eval_log.append((iteration, decoded, list(f_vals), feasible,
                          time.time() - start,
-                         _info.get("reason", ""), _info.get("detail", "")))
+                         _info.get("reason", ""), _info.get("detail", ""), _info.get("con_values")))
 
         if feasible:
             if best_objs is None:
@@ -491,7 +492,7 @@ async def _run_pso_core(
     weights = tuple(1.0 if o.get("direction", "minimize").lower() == "maximize" else -1.0
                     for o in objectives)
     var_names = unique_names([v["aspen_path"] for v in variables])
-    obj_labels = [obj_label(o) for o in objectives]
+    obj_labels = csv_columns(variables, objectives)[1]      # the names evaluations.csv uses
     obj_dirs = [o.get("direction", "minimize")[:3] for o in objectives]
     algo_name = "PSO" if not multi else "MOPSO"
 
@@ -590,7 +591,7 @@ async def _run_pso_core(
                     decoded = decode_x(X[i].tolist(), variables)
                     eval_log.append((_current_iter["g"], decoded, list(f_vals), feasible,
                                      time.time() - start,
-                                     _info.get("reason", ""), _info.get("detail", "")))
+                                     _info.get("reason", ""), _info.get("detail", ""), _info.get("con_values")))
 
                     if feasible:
                         if best_objs is None:

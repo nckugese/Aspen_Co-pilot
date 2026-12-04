@@ -16,6 +16,7 @@ import time
 from typing import TYPE_CHECKING
 
 from tools._common_eval import (
+    csv_columns,
     EvalStats,
     OptimizationAborted,
     OptimizationCancelled,
@@ -194,7 +195,7 @@ async def _run_gradient_core(
     weights = tuple(1.0 if o.get("direction", "minimize").lower() == "maximize" else -1.0
                     for o in objectives)
     var_names = unique_names([v["aspen_path"] for v in variables])
-    obj_labels = [obj_label(o) for o in objectives]
+    obj_labels = csv_columns(variables, objectives)[1]      # the names evaluations.csv uses
     obj_dirs = [o.get("direction", "minimize")[:3] for o in objectives]
     actual_obj_weights = tuple(obj_weights) if obj_weights else tuple(1.0 / M for _ in range(M))
 
@@ -291,7 +292,7 @@ async def _run_gradient_core(
         decoded = decode_x(list(x), variables)
         eval_log.append((current_iter["i"], decoded, list(f_vals), feasible,
                          time.time() - start,
-                         _info.get("reason", ""), _info.get("detail", "")))
+                         _info.get("reason", ""), _info.get("detail", ""), _info.get("con_values")))
 
         # Track best
         if feasible and (best_scalar is None or scalar < best_scalar):

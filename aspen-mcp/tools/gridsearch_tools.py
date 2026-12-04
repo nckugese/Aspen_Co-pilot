@@ -20,6 +20,7 @@ import time
 from typing import TYPE_CHECKING
 
 from tools._common_eval import (
+    csv_columns,
     EvalStats,
     OptimizationAborted,
     OptimizationCancelled,
@@ -178,7 +179,7 @@ async def run_gridsearch(
 
     weights = tuple(1.0 if o.get("direction", "minimize").lower() == "maximize" else -1.0
                     for o in objectives)
-    obj_labels = [obj_label(o) for o in objectives]
+    obj_labels = csv_columns(variables, objectives)[1]      # the names evaluations.csv uses
 
     debug_log: list[str] = []
     stats = EvalStats()
@@ -220,7 +221,7 @@ async def run_gridsearch(
             decoded = decode_x(x, variables)
             eval_log.append((0, decoded, list(f_vals), feasible,
                              time.time() - start,
-                             _info.get("reason", ""), _info.get("detail", "")))
+                             _info.get("reason", ""), _info.get("detail", ""), _info.get("con_values")))
             await reporter.update(0, idx + 1, f"Point {idx + 1}/{total}", None)
     except OptimizationCancelled:
         aborted = True
