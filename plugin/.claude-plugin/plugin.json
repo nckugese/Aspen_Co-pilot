@@ -1,6 +1,6 @@
 {
   "name": "aspen-plus",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "description": "Control Aspen Plus from your coding agent via the COM API: build and edit flowsheets, configure property methods and reactions, run simulations, optimize with 9 algorithms (NSGA-II/III, PSO, DE, BO, CBO, AFM-CBO, gradient, grid search), and run pinch analysis. Bundles a doc-lookup subagent and an error diagnose-fix-record-share workflow.",
   "author": {
     "name": "NCKU GESE Lab",
