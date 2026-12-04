@@ -29,7 +29,7 @@ $StateFile  = Join-Path $env:USERPROFILE '.aspen-mcp\setup-state.json'
 $CheckTtlHours = 24
 $IsCodex = $Client -eq 'codex'
 $ClientName = if ($IsCodex) { 'Codex' } else { 'Claude Code' }
-$UpdateCmd  = if ($IsCodex) { 'codex plugin marketplace upgrade aspen-mcp' } else { 'claude plugin update aspen-plus@aspen-mcp' }
+$UpdateCmd  = if ($IsCodex) { 'codex plugin marketplace upgrade aspen-mcp' } else { 'claude plugin marketplace update aspen-mcp; claude plugin update aspen-plus@aspen-mcp' }
 
 function Send-Result {
     param([string]$Message)

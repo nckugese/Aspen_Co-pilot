@@ -74,7 +74,7 @@ server and the optimizer libraries); say yes, then restart it once more. `/aspen
 checks the result.
 
 The plugin pins one release, so nothing changes until you update it
-(`claude plugin update aspen-plus@aspen-mcp`); it tells you when a newer release exists.
+(`claude plugin marketplace update aspen-mcp`, then `claude plugin update aspen-plus@aspen-mcp`); it tells you when a newer release exists.
 
 Other MCP clients (Claude Desktop, Gemini CLI, Codex without the plugin), the step-by-step
 version with checks, and troubleshooting: **[INSTALL.md](INSTALL.md)**.

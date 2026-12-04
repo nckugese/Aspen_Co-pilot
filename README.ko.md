@@ -74,7 +74,7 @@ Python, 서버, 최적화 라이브러리). 수락한 뒤 한 번 더 다시 시
 결과를 확인할 수 있습니다.
 
 플러그인은 하나의 릴리스에 고정되어 있으므로, 업데이트하기 전에는 아무것도 바뀌지 않습니다
-(`claude plugin update aspen-plus@aspen-mcp`). 새 릴리스가 나오면 플러그인이 알려 줍니다.
+(`claude plugin marketplace update aspen-mcp` 실행 후 `claude plugin update aspen-plus@aspen-mcp`). 새 릴리스가 나오면 플러그인이 알려 줍니다.
 
 다른 MCP 클라이언트(Claude Desktop, Gemini CLI, 플러그인 없는 Codex), 확인 절차를 포함한 단계별
 안내, 문제 해결은 **[INSTALL.md](INSTALL.md)**(영문)를 참고하십시오.

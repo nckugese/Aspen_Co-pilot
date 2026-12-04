@@ -174,6 +174,7 @@ Updates are offered, never applied:
 To take an update:
 
 ```bash
+claude plugin marketplace update aspen-mcp
 claude plugin update aspen-plus@aspen-mcp
 ```
 

@@ -82,7 +82,7 @@ abzuschließen (etwa 200 MB: Python, der Server und die Optimierungsbibliotheken
 Sie zu und starten Sie es danach noch einmal neu. `/aspen-doctor` prüft das Ergebnis.
 
 Das Plugin ist auf ein Release festgelegt, daher ändert sich nichts, bis Sie es aktualisieren
-(`claude plugin update aspen-plus@aspen-mcp`); es meldet sich, wenn ein neueres Release
+(`claude plugin marketplace update aspen-mcp`, dann `claude plugin update aspen-plus@aspen-mcp`); es meldet sich, wenn ein neueres Release
 verfügbar ist.
 
 Andere MCP-Clients (Claude Desktop, Gemini CLI, Codex ohne das Plugin), die

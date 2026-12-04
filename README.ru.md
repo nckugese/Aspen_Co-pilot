@@ -80,7 +80,7 @@ Python, сервер и библиотеки оптимизации); согла
 `/aspen-doctor` проверит результат.
 
 Плагин закреплён за одним релизом, поэтому ничего не изменится, пока вы его не обновите
-(`claude plugin update aspen-plus@aspen-mcp`); он сообщит, когда выйдет более новый релиз.
+(`claude plugin marketplace update aspen-mcp`, затем `claude plugin update aspen-plus@aspen-mcp`); он сообщит, когда выйдет более новый релиз.
 
 Другие MCP-клиенты (Claude Desktop, Gemini CLI, Codex без плагина), пошаговая инструкция
 с проверками и устранение неполадок: **[INSTALL.md](INSTALL.md)** (на английском).

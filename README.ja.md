@@ -74,7 +74,7 @@ Python、サーバー、最適化ライブラリ）。承諾したら、もう�
 で結果を確認できます。
 
 プラグインは 1 つのリリースに固定されているため、更新するまで何も変わりません
-（`claude plugin update aspen-plus@aspen-mcp`）。新しいリリースがあるとプラグインが知らせます。
+（`claude plugin marketplace update aspen-mcp` の後に `claude plugin update aspen-plus@aspen-mcp`）。新しいリリースがあるとプラグインが知らせます。
 
 その他の MCP クライアント（Claude Desktop、Gemini CLI、プラグインなしの Codex）、確認手順付きの
 詳しい手順、トラブルシューティングは **[INSTALL.md](INSTALL.md)**（英語）をご覧ください。

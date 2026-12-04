@@ -69,7 +69,7 @@ claude plugin install aspen-plus@aspen-mcp
 答應後再重新啟動一次。`/aspen-doctor` 可檢查安裝結果。
 
 外掛固定在單一版本，因此在你更新之前不會有任何變動
-（`claude plugin update aspen-plus@aspen-mcp`）；有新版本時它會通知你。
+（先 `claude plugin marketplace update aspen-mcp`，再 `claude plugin update aspen-plus@aspen-mcp`）；有新版本時它會通知你。
 
 其他 MCP 用戶端（Claude Desktop、Gemini CLI、未裝外掛的 Codex）、附檢查步驟的逐步安裝說明與
 疑難排解：**[INSTALL.md](INSTALL.md)**（英文）。

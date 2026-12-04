@@ -85,7 +85,7 @@ Redémarrez ensuite Claude Code ou Codex. Il propose de terminer l'installation 
 redémarrez-le encore une fois. `/aspen-doctor` vérifie le résultat.
 
 Le plugin est figé sur une version, donc rien ne change tant que vous ne le mettez pas à jour
-(`claude plugin update aspen-plus@aspen-mcp`) ; il vous prévient lorsqu'une version plus récente
+(`claude plugin marketplace update aspen-mcp`, puis `claude plugin update aspen-plus@aspen-mcp`) ; il vous prévient lorsqu'une version plus récente
 existe.
 
 Autres clients MCP (Claude Desktop, Gemini CLI, Codex sans le plugin), version pas à pas avec

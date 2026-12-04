@@ -76,7 +76,7 @@ Python, el servidor y las bibliotecas del optimizador); acepte y luego reinície
 más. `/aspen-doctor` comprueba el resultado.
 
 El plugin fija una versión, así que nada cambia hasta que usted lo actualice
-(`claude plugin update aspen-plus@aspen-mcp`); le avisa cuando hay una versión más reciente.
+(`claude plugin marketplace update aspen-mcp` y luego `claude plugin update aspen-plus@aspen-mcp`); le avisa cuando hay una versión más reciente.
 
 Otros clientes MCP (Claude Desktop, Gemini CLI, Codex sin el plugin), la versión paso a paso
 con verificaciones y la solución de problemas: **[INSTALL.md](INSTALL.md)** (en inglés).
